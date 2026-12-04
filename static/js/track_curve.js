@@ -1,4 +1,4 @@
-/* True 3D Arc-Length Curvy Road Spline for ToyRush 3D.
+/* True 3D Arc-Length Curvy Road Spline for Speed Rush.
  *
  * Precomputes a smooth, deterministic winding highway with genuine sweeping
  * left/right turns, S-chicanes, and rolling hills from `trackSeed`.
