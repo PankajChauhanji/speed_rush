@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Room {{ room_code }} — Speed Rush</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#070b18" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Speed Rush" />
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
+  <script src="{{ url_for('static', filename='js/install.js') }}"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -172,7 +180,7 @@
     <div class="hud-meters">
       <div id="hud-fuel-tile" class="meter-row fuel-row" title="Fuel">
         <span class="meter-icon">⛽</span>
-        <div class="meter-track"><div id="hud-fuel-bar" class="fuel-bar-fill" style="width: 100%"></div></div>
+        <div class="meter-track"><div id="hud-fuel-bar" class="fuel-bar-fill" style="--fill: 100%"></div></div>
         <span id="hud-fuel-pct" class="meter-val">100%</span>
         <span id="hud-low-fuel-badge" class="low-fuel-badge hidden">LOW</span>
       </div>
@@ -182,7 +190,7 @@
           {% for i in range(max_boost_charges) %}
           <div class="boost-slot" data-slot="{{ i }}"></div>
           {% endfor %}
-          <div class="boost-active-bg"><div id="hud-boost-active-bar" class="boost-active-fill" style="width: 0%"></div></div>
+          <div class="boost-active-bg"><div id="hud-boost-active-bar" class="boost-active-fill" style="--fill: 0%"></div></div>
         </div>
         <span id="hud-boost-status" class="meter-val">SPACE</span>
       </div>
@@ -195,7 +203,7 @@
     </div>
 
     <!-- Bottom-right: speedometer -->
-    <div class="speedo" aria-label="Speed">
+    <div id="hud-speedo" class="speedo" aria-label="Speed">
       <svg viewBox="0 0 120 120" class="speedo-svg" aria-hidden="true">
         <defs>
           <linearGradient id="speedoGrad" x1="0" y1="1" x2="1" y2="0">
@@ -204,6 +212,7 @@
             <stop offset="100%" stop-color="#f97316" />
           </linearGradient>
         </defs>
+        <g id="speedo-ticks"></g>
         <path class="speedo-track" d="M 22.6 97.4 A 53 53 0 1 1 97.4 97.4" pathLength="100" />
         <path id="hud-speed-arc" class="speedo-arc" d="M 22.6 97.4 A 53 53 0 1 1 97.4 97.4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" />
       </svg>
@@ -224,14 +233,23 @@
 
     <!-- Auto-Detected Mobile / Touch Controls -->
     <div id="touch-controls" class="touch-controls hidden">
-      <div class="touch-left">
-        <button class="touch-btn" data-touch-key="left" type="button">◀</button>
-        <button class="touch-btn" data-touch-key="right" type="button">▶</button>
+      <!-- Steering pad: hold or slide your thumb left/right -->
+      <div id="steer-pad" class="steer-pad" role="group" aria-label="Steering">
+        <span class="steer-half" data-side="left" aria-label="Steer left">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" /></svg>
+        </span>
+        <span class="steer-divider" aria-hidden="true"></span>
+        <span class="steer-half" data-side="right" aria-label="Steer right">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8" /></svg>
+        </span>
       </div>
-      <div class="touch-right">
-        <button class="touch-btn touch-boost" data-touch-key="boost" type="button">⚡</button>
-        <button class="touch-btn touch-brake" data-touch-key="down" type="button">BRAKE</button>
-        <button class="touch-btn touch-gas" data-touch-key="up" type="button">GAS</button>
+      <!-- Pedals -->
+      <div class="pedal-cluster">
+        <button id="touch-boost" class="t-boost" data-touch-key="boost" type="button" aria-label="Boost">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
+        </button>
+        <button class="pedal pedal-brake" data-touch-key="down" type="button" aria-label="Brake"><span>BRAKE</span></button>
+        <button class="pedal pedal-gas" data-touch-key="up" type="button" aria-label="Gas"><span>GAS</span></button>
       </div>
     </div>
 
