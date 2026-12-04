@@ -12,8 +12,9 @@ window.LobbyShowroom = (function () {
     camera.position.set(4.1, 2.35, 4.4);
     camera.lookAt(0, 0.72, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = window.devicePixelRatio || 1;
+    const renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5, alpha: true, stencil: false });
+    renderer.setPixelRatio(Math.min(dpr, 1.5));
     renderer.setSize(mountEl.clientWidth, mountEl.clientHeight);
     mountEl.innerHTML = "";
     mountEl.appendChild(renderer.domElement);
@@ -48,7 +49,7 @@ window.LobbyShowroom = (function () {
 
     function setCar(model, color, decal) {
       if (carGroup) {
-        scene.remove(carGroup);
+        CarModels.disposeTree(carGroup);
       }
       carGroup = CarModels.createCar({
         model: model,
@@ -61,9 +62,19 @@ window.LobbyShowroom = (function () {
       scene.add(carGroup);
     }
 
+    let paused = false;
+    let lastDraw = 0;
     function animate() {
+      if (paused) {
+        rafId = null;
+        return;
+      }
       rafId = requestAnimationFrame(animate);
-      angle += 0.0085;
+      // A slow turntable needs no more than ~30 fps: half the GPU/battery.
+      const now = performance.now();
+      if (now - lastDraw < 32) return;
+      lastDraw = now;
+      angle += 0.017;
       if (carGroup) {
         carGroup.rotation.y = angle;
       }
@@ -83,10 +94,26 @@ window.LobbyShowroom = (function () {
     return {
       setCar,
       resize: onResize,
+      // No need to spin a hidden turntable while the race renders.
+      pause: function () {
+        paused = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = null;
+      },
+      resume: function () {
+        if (!paused) return;
+        paused = false;
+        onResize();
+        if (!rafId) animate();
+      },
       destroy: function () {
+        paused = true;
         if (rafId) cancelAnimationFrame(rafId);
         window.removeEventListener("resize", onResize);
+        CarModels.disposeTree(scene);
         renderer.dispose();
+        if (renderer.forceContextLoss) renderer.forceContextLoss();
+        mountEl.innerHTML = "";
       },
     };
   }
