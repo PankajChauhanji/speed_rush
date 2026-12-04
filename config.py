@@ -18,10 +18,30 @@ class Config:
     CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"
     NAME_MAX_LEN = 20
 
-    # ---- Lifecycle / cleanup ----
-    DISCONNECT_GRACE = 15
+    # ---- Lifecycle / cleanup (seconds) ----
+    # A dropped player keeps their seat this long so a refresh / network blip
+    # reattaches them to the same car instead of creating a duplicate.
+    DISCONNECT_GRACE = 20
+    # A disconnected host hands the crown to a connected player after this long.
+    HOST_GRACE = 6
+    # A room with nobody connected is deleted after this long.
     ROOM_EMPTY_GRACE = 60
-    SWEEP_INTERVAL = 10
+    # A room created over HTTP that nobody ever entered is deleted after this long.
+    UNJOINED_ROOM_TTL = 120
+    # A deleted room's code is not handed out again for this long, so an old
+    # shared link can never drop someone into a stranger's new room.
+    CODE_COOLDOWN = 15 * 60
+    # Hard cap on live rooms (512 MB Render instance; one room is a few KB).
+    MAX_ROOMS = 400
+    SWEEP_INTERVAL = 3
+
+    # ---- Socket.IO transport ----
+    PING_INTERVAL = 10
+    PING_TIMEOUT = 15
+    MAX_HTTP_BUFFER = 64 * 1024
+    # Ignore car_state packets that arrive faster than this (anti-flood).
+    CAR_STATE_MIN_GAP = 0.025
+    EMOTE_MIN_GAP = 0.5
 
     # ---- Vibrant Glossy Car Paint Palette ----
     CAR_COLORS = [
@@ -104,8 +124,12 @@ class Config:
     # ---- Race Flow & Netcode ----
     COUNTDOWN_SEC = 3
     FINISH_GRACE_SEC = 20
+    # Safety net: a race nobody finishes (everyone idle / AFK) still ends.
+    RACE_MAX_BASE_SEC = 120
+    RACE_MAX_SEC_PER_KM = 75
     POST_FINISH_WAIT_SEC = 10
-    STATE_SEND_HZ = 20
+    STATE_SEND_HZ = 20      # client -> server car_state rate
+    STATE_FLUSH_HZ = 30     # server -> clients batched ``cars`` rate (less queueing delay)
 
     @classmethod
     def physics_payload(cls) -> dict:
