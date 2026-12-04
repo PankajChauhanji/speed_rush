@@ -1,5 +1,5 @@
 """
-Lobby & room lifecycle socket handlers for ToyRush 3D.
+Lobby & room lifecycle socket handlers for Speed Rush.
 """
 import logging
 
@@ -11,7 +11,7 @@ from game.manager import room_manager
 from .common import broadcast_room
 from . import director
 
-log = logging.getLogger("toyrush_3d.lobby")
+log = logging.getLogger("speed_rush.lobby")
 
 
 def register(socketio) -> None:
