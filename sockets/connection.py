@@ -11,7 +11,7 @@ from flask import request
 from game.manager import room_manager
 from .common import broadcast_room
 
-log = logging.getLogger("toyrush_3d.connection")
+log = logging.getLogger("speed_rush.connection")
 
 
 def register(socketio) -> None:
