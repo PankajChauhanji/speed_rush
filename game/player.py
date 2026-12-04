@@ -4,11 +4,11 @@ Player model for Speed Rush.
 from dataclasses import dataclass, field
 
 
-@dataclass
+@dataclass(slots=True)
 class Player:
     user_id: str
     name: str
-    sid: str
+    sid: str | None
     car_color: str = "#ff2a3c"
     car_model: str = "roadster"
     car_decal: str = "stripes"
@@ -21,6 +21,13 @@ class Player:
     spectator: bool = False
     stats: dict = field(default_factory=dict)
 
+    # Latest car state reported this race, flushed to the room in batches by
+    # the race ticker (sockets/director.py). Never sent in public().
+    net_state: tuple | None = None
+    net_dirty: bool = False
+    last_state_at: float = 0.0
+    last_emote_at: float = 0.0
+
     def reset_for_race(self, grid_slot: int, spectator: bool = False) -> None:
         self.grid_slot = grid_slot
         self.finished = False
@@ -28,6 +35,9 @@ class Player:
         self.last_z = 0.0
         self.spectator = spectator
         self.stats = {}
+        self.net_state = None
+        self.net_dirty = False
+        self.last_state_at = 0.0
 
     def public(self) -> dict:
         return {
