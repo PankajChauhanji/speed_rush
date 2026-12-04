@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Room {{ room_code }} — ToyRush 3D</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body class="room-body">
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <!-- Name prompt if user opened /room/CODE directly -->
+  <div id="name-modal" class="modal-backdrop hidden">
+    <div class="card modal-card">
+      <div class="racing-stripe-bar"></div>
+      <h2>Join Room <span class="code-pill">{{ room_code }}</span></h2>
+      <label class="field-label" for="modal-name-input">Your racer name</label>
+      <input id="modal-name-input" class="field" maxlength="20" placeholder="e.g. Alex" autocomplete="off" />
+      <button id="modal-join-btn" class="btn btn-primary">Enter Paddock</button>
+      <p id="modal-error" class="error"></p>
+    </div>
+  </div>
+
+  <!-- LOBBY VIEW -->
+  <div id="lobby-view" class="lobby-wrap">
+    <header class="lobby-header">
+      <div class="brand-sm">
+        <span>🏎️</span>
+        <strong>ToyRush <span>3D</span></strong>
+      </div>
+      <div class="room-code-box">
+        <span class="room-code-label">ROOM CODE</span>
+        <strong id="room-code-text" class="room-code-value">{{ room_code }}</strong>
+        <button id="copy-code-btn" class="btn btn-mini" type="button">Copy Link</button>
+      </div>
+      <div class="header-right">
+        <span id="conn-dot" class="conn-dot" title="Connection status"></span>
+        <button id="leave-btn" class="btn btn-ghost-sm" type="button">Leave</button>
+      </div>
+    </header>
+
+    <p id="lobby-error" class="error banner-error" role="alert"></p>
+
+    <div class="lobby-grid">
+      <!-- Left: Top Car Design + Color + Decal Picker & Live 3D Turntable Showroom -->
+      <section class="card panel">
+        <div class="racing-stripe-bar"></div>
+        <h2>Garage & Car Customizer</h2>
+
+        <!-- Top Selector: Car Design Model -->
+        <div class="customizer-block">
+          <span class="mini-label">CAR DESIGN</span>
+          <div id="model-picker" class="pill-group">
+            {% for m in car_models %}
+            <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-model="{{ m.id }}">
+              {{ m.label }}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Top Selector: Paint Color -->
+        <div class="customizer-block">
+          <span class="mini-label">PAINT COLOR</span>
+          <div id="color-swatches" class="swatch-grid">
+            {% for c in car_colors %}
+            <button
+              type="button"
+              class="swatch-btn"
+              data-color="{{ c.hex }}"
+              title="{{ c.name }}"
+              style="--swatch: {{ c.hex }}"
+            ></button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Top Selector: Racing Decal -->
+        <div class="customizer-block">
+          <span class="mini-label">DECAL STYLE</span>
+          <div id="decal-picker" class="pill-group">
+            {% for d in car_decals %}
+            <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-decal="{{ d.id }}">
+              {{ d.label }}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Live 3D Spinning Showroom Turntable -->
+        <div id="showroom-mount" class="showroom-stage"></div>
+
+        <div class="controls-box">
+          <div class="key-grid">
+            <span><kbd>↑</kbd>/<kbd>W</kbd> Gas · <kbd>↓</kbd>/<kbd>S</kbd> Brake</span>
+            <span><kbd>←</kbd><kbd>→</kbd> Steer · <kbd>Space</kbd> Boost</span>
+            <span><kbd>H</kbd> Car Horn</span>
+            <span><kbd>1</kbd>–<kbd>4</kbd> Reactions</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Player Roster & Host Race Setup -->
+      <section class="card panel">
+        <div class="racing-stripe-bar accent-bar"></div>
+        <div class="panel-head">
+          <h2>Starting Grid (<span id="player-count">0</span>/{{ max_players }})</h2>
+        </div>
+
+        <ul id="player-list" class="player-list"></ul>
+
+        <div class="settings-row">
+          <div class="settings-box">
+            <label class="field-label" for="track-preset-select">Track Distance</label>
+            <select id="track-preset-select" class="field">
+              {% for key, info in track_presets.items() %}
+              <option value="{{ key }}" {% if key == default_track_preset %}selected{% endif %}>
+                {{ info.label }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="settings-box">
+            <label class="field-label" for="time-theme-select">Lighting / Sky</label>
+            <select id="time-theme-select" class="field">
+              {% for key, info in time_themes.items() %}
+              <option value="{{ key }}" {% if key == default_time_theme %}selected{% endif %}>
+                {{ info.label }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <button id="start-race-btn" class="btn btn-primary btn-lg" type="button">
+          🏁 Start Race
+        </button>
+        <p id="waiting-host-note" class="footnote hidden">
+          Waiting for the host to launch the race…
+        </p>
+      </section>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN 3D RACE STAGE -->
+  <div id="race-stage" class="race-stage hidden">
+    <div id="canvas-mount" class="canvas-mount"></div>
+    <div id="speed-lines-overlay" class="speed-lines-overlay"></div>
+    <div id="floating-reactions" class="floating-reactions"></div>
+
+    <!-- TOP HUD TILES -->
+    <div id="hud-overlay" class="hud-top-wrap">
+      <div class="hud-top">
+        <!-- Top-Left: Position, KM Distance & Progress Bar -->
+        <div class="hud-tile hud-rank-tile">
+          <div class="hud-tile-header">
+            <span class="hud-label">POSITION</span>
+            <span id="hud-dist-km" class="hud-km-val">0.00 / 5.0 km</span>
+          </div>
+          <div class="hud-rank-val">
+            <span id="hud-rank">1</span><span class="hud-rank-total">/<span id="hud-total">1</span></span>
+          </div>
+          <div id="hud-progress-track" class="hud-progress-track">
+            <div id="hud-progress-fill" class="hud-progress-fill"></div>
+            <div id="hud-progress-dots" class="hud-progress-dots"></div>
+          </div>
+        </div>
+
+        <!-- Top-Center: Fuel Tile & Speed Booster Tile -->
+        <div class="hud-center-group">
+          <div id="hud-fuel-tile" class="hud-tile hud-fuel-tile">
+            <div class="hud-tile-header">
+              <span class="hud-label">⛽ FUEL</span>
+              <span id="hud-fuel-pct" class="hud-value">100%</span>
+            </div>
+            <div class="fuel-bar-bg">
+              <div id="hud-fuel-bar" class="fuel-bar-fill" style="width: 100%"></div>
+            </div>
+            <div id="hud-low-fuel-badge" class="low-fuel-badge hidden">LOW FUEL!</div>
+          </div>
+
+          <div id="hud-boost-tile" class="hud-tile hud-boost-tile">
+            <div class="hud-tile-header">
+              <span class="hud-label">⚡ SPEED BOOST</span>
+              <span id="hud-boost-status" class="hud-value">SPACE</span>
+            </div>
+            <div id="hud-boost-slots" class="boost-slots">
+              {% for i in range(max_boost_charges) %}
+              <div class="boost-slot" data-slot="{{ i }}">⚡</div>
+              {% endfor %}
+            </div>
+            <div class="boost-active-bg">
+              <div id="hud-boost-active-bar" class="boost-active-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top-Right: Speedometer + Audio Mute -->
+        <div class="hud-tile hud-speed-tile">
+          <div class="hud-tile-header">
+            <button id="mute-audio-btn" class="mute-btn" type="button" title="Toggle engine & race audio">🔊</button>
+            <span class="hud-label">SPEED</span>
+          </div>
+          <div class="hud-speed-val">
+            <span id="hud-speed">0</span>
+            <small>km/h</small>
+          </div>
+          <div id="hud-draft-badge" class="draft-badge hidden">💨 SLIPSTREAM +12%</div>
+          <div class="hud-keys-mini">↑↓←→ · SPACE · H</div>
+        </div>
+      </div>
+
+      <!-- Live Standings Strip showing EVERY racer's position & gap to 1st place -->
+      <div id="hud-standings-list" class="hud-standings-bar"></div>
+    </div>
+
+    <!-- Bottom-Left: Car Horn & Quick Reactions Dock -->
+    <div class="emote-dock">
+      <button id="horn-btn" class="dock-btn" type="button" title="Honk Car Horn (H)">📯</button>
+      {% for em in allowed_emojis %}
+      <button class="dock-btn emote-btn" type="button" data-emoji="{{ em }}" title="React {{ em }}">{{ em }}</button>
+      {% endfor %}
+    </div>
+
+    <!-- Bottom-Center: Overtake Proximity Arrows -->
+    <div id="proximity-bar" class="proximity-bar"></div>
+
+    <!-- Bottom-Right: Curve Radar Mini-Map -->
+    <div class="minimap-wrap">
+      <canvas id="minimap-canvas" width="144" height="144"></canvas>
+    </div>
+
+    <!-- Auto-Detected Mobile / Touch Controls -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div class="touch-left">
+        <button class="touch-btn" data-touch-key="left" type="button">◀</button>
+        <button class="touch-btn" data-touch-key="right" type="button">▶</button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn touch-boost" data-touch-key="boost" type="button">⚡</button>
+        <button class="touch-btn touch-brake" data-touch-key="down" type="button">BRAKE</button>
+        <button class="touch-btn touch-gas" data-touch-key="up" type="button">GAS</button>
+      </div>
+    </div>
+
+    <!-- Spectator badge -->
+    <div id="spectator-banner" class="spectator-banner hidden">
+      👀 Spectating current race — you'll join the starting line next race!
+    </div>
+
+    <!-- Finish grace countdown banner -->
+    <div id="grace-banner" class="grace-banner hidden"></div>
+
+    <!-- 10-second Post-Finish Victory Cruise Banner -->
+    <div id="victory-banner" class="victory-banner hidden">
+      <span id="victory-text">🏁 Race Complete! Results in 10s</span>
+      <button id="show-results-now-btn" class="btn btn-mini" type="button">Show Results Now</button>
+    </div>
+
+    <!-- Pickup / bump / finish toast -->
+    <div id="race-toast" class="race-toast hidden"></div>
+
+    <!-- 3-2-1-GO Countdown -->
+    <div id="countdown-overlay" class="countdown-overlay hidden">
+      <div id="countdown-text" class="countdown-text">3</div>
+    </div>
+
+    <!-- Casual Finish Overlay with Fun Awards -->
+    <div id="finish-overlay" class="modal-backdrop hidden">
+      <div class="card finish-card">
+        <div class="racing-stripe-bar"></div>
+        <h2>🏁 Race Complete!</h2>
+        <ol id="finish-results-list" class="finish-list"></ol>
+        <div id="finish-host-actions" class="finish-actions hidden">
+          <button id="race-again-btn" class="btn btn-primary" type="button">Race Again</button>
+          <button id="back-lobby-btn" class="btn btn-secondary" type="button">Back to Lobby</button>
+        </div>
+        <p id="finish-guest-note" class="footnote hidden">
+          Waiting for host to start the next race…
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.ROOM_BOOT = {
+      code: {{ room_code | tojson }},
+      maxPlayers: {{ max_players | tojson }},
+      maxBoostCharges: {{ max_boost_charges | tojson }},
+      allowedEmojis: {{ allowed_emojis | tojson }}
+    };
+  </script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" crossorigin="anonymous"></script>
+
+  <script src="{{ url_for('static', filename='js/identity.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/socket.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/audio.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/car_models.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/showroom3d.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/track_curve.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/hud.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/physics.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/scene3d.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/net_sync.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/lobby.js') }}"></script>
+</body>
+</html>
