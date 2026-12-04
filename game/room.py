@@ -1,5 +1,5 @@
 """
-Room state machine for ToyRush 3D.
+Room state machine for Speed Rush.
 """
 import random
 import time
