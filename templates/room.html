@@ -100,7 +100,7 @@
             <span><kbd>↑</kbd>/<kbd>W</kbd> Gas · <kbd>↓</kbd>/<kbd>S</kbd> Brake</span>
             <span><kbd>←</kbd><kbd>→</kbd> Steer · <kbd>Space</kbd> Boost</span>
             <span><kbd>H</kbd> Car Horn</span>
-            <span><kbd>1</kbd>–<kbd>4</kbd> Reactions</span>
+            <span><kbd>Esc</kbd> Exit Race</span>
           </div>
         </div>
       </section>
@@ -152,86 +152,72 @@
   <div id="race-stage" class="race-stage hidden">
     <div id="canvas-mount" class="canvas-mount"></div>
     <div id="speed-lines-overlay" class="speed-lines-overlay"></div>
-    <div id="floating-reactions" class="floating-reactions"></div>
-
-    <!-- TOP HUD TILES -->
-    <div id="hud-overlay" class="hud-top-wrap">
-      <div class="hud-top">
-        <!-- Top-Left: Position, KM Distance & Progress Bar -->
-        <div class="hud-tile hud-rank-tile">
-          <div class="hud-tile-header">
-            <span class="hud-label">POSITION</span>
-            <span id="hud-dist-km" class="hud-km-val">0.00 / 5.0 km</span>
-          </div>
-          <div class="hud-rank-val">
-            <span id="hud-rank">1</span><span class="hud-rank-total">/<span id="hud-total">1</span></span>
-          </div>
-          <div id="hud-progress-track" class="hud-progress-track">
-            <div id="hud-progress-fill" class="hud-progress-fill"></div>
-            <div id="hud-progress-dots" class="hud-progress-dots"></div>
-          </div>
+    <!-- ===== Compact race HUD ===== -->
+    <!-- Top-left: position + live standings tower -->
+    <div id="hud-overlay" class="hud-pos">
+      <div class="hud-pos-head">
+        <div class="hud-pos-rank">
+          <span class="hud-pos-p">P</span><span id="hud-rank">1</span><span class="hud-pos-total">/<span id="hud-total">1</span></span>
         </div>
-
-        <!-- Top-Center: Fuel Tile & Speed Booster Tile -->
-        <div class="hud-center-group">
-          <div id="hud-fuel-tile" class="hud-tile hud-fuel-tile">
-            <div class="hud-tile-header">
-              <span class="hud-label">⛽ FUEL</span>
-              <span id="hud-fuel-pct" class="hud-value">100%</span>
-            </div>
-            <div class="fuel-bar-bg">
-              <div id="hud-fuel-bar" class="fuel-bar-fill" style="width: 100%"></div>
-            </div>
-            <div id="hud-low-fuel-badge" class="low-fuel-badge hidden">LOW FUEL!</div>
-          </div>
-
-          <div id="hud-boost-tile" class="hud-tile hud-boost-tile">
-            <div class="hud-tile-header">
-              <span class="hud-label">⚡ SPEED BOOST</span>
-              <span id="hud-boost-status" class="hud-value">SPACE</span>
-            </div>
-            <div id="hud-boost-slots" class="boost-slots">
-              {% for i in range(max_boost_charges) %}
-              <div class="boost-slot" data-slot="{{ i }}">⚡</div>
-              {% endfor %}
-            </div>
-            <div class="boost-active-bg">
-              <div id="hud-boost-active-bar" class="boost-active-fill" style="width: 0%"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Top-Right: Speedometer + Audio Mute -->
-        <div class="hud-tile hud-speed-tile">
-          <div class="hud-tile-header">
-            <button id="mute-audio-btn" class="mute-btn" type="button" title="Toggle engine & race audio">🔊</button>
-            <span class="hud-label">SPEED</span>
-          </div>
-          <div class="hud-speed-val">
-            <span id="hud-speed">0</span>
-            <small>km/h</small>
-          </div>
-          <div id="hud-draft-badge" class="draft-badge hidden">💨 SLIPSTREAM +12%</div>
-          <div class="hud-keys-mini">↑↓←→ · SPACE · H</div>
-        </div>
+        <span id="hud-dist-km" class="hud-pos-km">0.00 / 5.0 km</span>
       </div>
-
-      <!-- Live Standings Strip showing EVERY racer's position & gap to 1st place -->
-      <div id="hud-standings-list" class="hud-standings-bar"></div>
+      <div id="hud-progress-track" class="hud-progress-track">
+        <div id="hud-progress-fill" class="hud-progress-fill"></div>
+        <div id="hud-progress-dots" class="hud-progress-dots"></div>
+      </div>
+      <div id="hud-standings-list" class="hud-tower"></div>
     </div>
 
-    <!-- Bottom-Left: Car Horn & Quick Reactions Dock -->
-    <div class="emote-dock">
-      <button id="horn-btn" class="dock-btn" type="button" title="Honk Car Horn (H)">📯</button>
-      {% for em in allowed_emojis %}
-      <button class="dock-btn emote-btn" type="button" data-emoji="{{ em }}" title="React {{ em }}">{{ em }}</button>
-      {% endfor %}
+    <!-- Top-center: thin fuel line + 3-charge boost line -->
+    <div class="hud-meters">
+      <div id="hud-fuel-tile" class="meter-row fuel-row" title="Fuel">
+        <span class="meter-icon">⛽</span>
+        <div class="meter-track"><div id="hud-fuel-bar" class="fuel-bar-fill" style="width: 100%"></div></div>
+        <span id="hud-fuel-pct" class="meter-val">100%</span>
+        <span id="hud-low-fuel-badge" class="low-fuel-badge hidden">LOW</span>
+      </div>
+      <div id="hud-boost-tile" class="meter-row boost-row" title="Speed boost (Space)">
+        <span class="meter-icon">⚡</span>
+        <div id="hud-boost-slots" class="boost-slots">
+          {% for i in range(max_boost_charges) %}
+          <div class="boost-slot" data-slot="{{ i }}"></div>
+          {% endfor %}
+          <div class="boost-active-bg"><div id="hud-boost-active-bar" class="boost-active-fill" style="width: 0%"></div></div>
+        </div>
+        <span id="hud-boost-status" class="meter-val">SPACE</span>
+      </div>
     </div>
 
-    <!-- Bottom-Center: Overtake Proximity Arrows -->
+    <!-- Top-right: audio + exit -->
+    <div class="hud-actions">
+      <button id="mute-audio-btn" class="hud-icon-btn" type="button" title="Toggle engine & race audio">🔊</button>
+      <button id="exit-race-btn" class="hud-icon-btn exit-race-btn" type="button" title="Exit race (Esc)">✕ Exit</button>
+    </div>
+
+    <!-- Bottom-right: speedometer -->
+    <div class="speedo" aria-label="Speed">
+      <svg viewBox="0 0 120 120" class="speedo-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="speedoGrad" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="60%" stop-color="#818cf8" />
+            <stop offset="100%" stop-color="#f97316" />
+          </linearGradient>
+        </defs>
+        <path class="speedo-track" d="M 22.6 97.4 A 53 53 0 1 1 97.4 97.4" pathLength="100" />
+        <path id="hud-speed-arc" class="speedo-arc" d="M 22.6 97.4 A 53 53 0 1 1 97.4 97.4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" />
+      </svg>
+      <div class="speedo-readout">
+        <span id="hud-speed" class="speedo-num">0</span>
+        <span class="speedo-unit">km/h</span>
+      </div>
+      <div id="hud-draft-badge" class="draft-badge hidden">💨 SLIPSTREAM</div>
+    </div>
+
+    <!-- Bottom-center: overtake proximity arrows -->
     <div id="proximity-bar" class="proximity-bar"></div>
 
-    <!-- Bottom-Right: Curve Radar Mini-Map -->
+    <!-- Bottom-left: curve radar -->
     <div class="minimap-wrap">
       <canvas id="minimap-canvas" width="144" height="144"></canvas>
     </div>
@@ -284,6 +270,37 @@
         <p id="finish-guest-note" class="footnote hidden">
           Waiting for host to start the next race…
         </p>
+        <button id="finish-leave-btn" class="btn btn-ghost-sm finish-leave" type="button">Leave Room</button>
+      </div>
+    </div>
+
+    <!-- Exit-race confirmation -->
+    <div id="exit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exit-title">
+      <div class="card modal-card">
+        <div class="racing-stripe-bar"></div>
+        <h2 id="exit-title">Exit the race?</h2>
+        <p class="modal-copy">Leave the room completely, or stop racing and watch the others finish.</p>
+        <div class="modal-actions">
+          <button id="exit-leave-btn" class="btn btn-primary" type="button">Leave Room</button>
+          <button id="exit-watch-btn" class="btn btn-secondary" type="button">Stop &amp; Watch</button>
+          <button id="exit-cancel-btn" class="btn btn-ghost-sm" type="button">Keep Racing</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connection status (shown while the socket is reconnecting) -->
+  <div id="conn-banner" class="conn-banner hidden" role="status">Reconnecting…</div>
+
+  <!-- Blocking notice: room closed, opened in another tab, room full… -->
+  <div id="notice-modal" class="modal-backdrop notice-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="notice-title">
+    <div class="card modal-card">
+      <div class="racing-stripe-bar"></div>
+      <h2 id="notice-title">Room closed</h2>
+      <p id="notice-text" class="modal-copy"></p>
+      <div class="modal-actions">
+        <button id="notice-primary-btn" class="btn btn-primary" type="button">Back to Home</button>
+        <button id="notice-secondary-btn" class="btn btn-secondary hidden" type="button">Play Here</button>
       </div>
     </div>
   </div>
@@ -307,6 +324,7 @@
   <script src="{{ url_for('static', filename='js/track_curve.js') }}"></script>
   <script src="{{ url_for('static', filename='js/hud.js') }}"></script>
   <script src="{{ url_for('static', filename='js/physics.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/static_batch.js') }}"></script>
   <script src="{{ url_for('static', filename='js/scene3d.js') }}"></script>
   <script src="{{ url_for('static', filename='js/net_sync.js') }}"></script>
   <script src="{{ url_for('static', filename='js/lobby.js') }}"></script>
