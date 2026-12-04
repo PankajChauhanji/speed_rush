@@ -1,5 +1,5 @@
 """
-Deterministic track item generator for ToyRush 3D.
+Deterministic track item generator for Speed Rush.
 
 Generates road items for a race from a numeric seed:
 - Fuel cans: evenly spaced so every player can always stay fueled.
