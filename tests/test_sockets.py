@@ -277,5 +277,21 @@ class TestNetcodeAndCleanup(SocketTestBase):
         self.assertIn("immutable", res.headers["Cache-Control"])
 
 
+class TestInstallable(SocketTestBase):
+    def test_manifest_service_worker_and_icons(self):
+        res = self.http.get("/manifest.json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.mimetype, "application/manifest+json")
+        manifest = res.get_json(force=True)
+        for icon in manifest["icons"]:
+            self.assertEqual(self.http.get(icon["src"]).status_code, 200, icon["src"])
+        sw = self.http.get("/sw.js")
+        self.assertEqual(sw.status_code, 200)
+        self.assertEqual(sw.headers.get("Service-Worker-Allowed"), "/")
+        self.assertEqual(self.http.get("/favicon.ico").status_code, 200)
+        page = self.http.get("/").get_data(as_text=True)
+        self.assertIn('rel="manifest"', page)
+        self.assertIn("install.js?v=", page)
+
 if __name__ == "__main__":
     unittest.main()
