@@ -1,8 +1,8 @@
-# ToyRush 3D — Technical Architecture & Game Design Specification
+# Speed Rush — Technical Architecture & Game Design Specification
 
 ## 1. Tech Stack & `draw_hunt` Reuse Strategy
 
-ToyRush 3D keeps **`draw_hunt`'s exact backend and deployment stack** so all room management, reconnection, and Render infrastructure work out of the box.
+Speed Rush keeps **`draw_hunt`'s exact backend and deployment stack** so all room management, reconnection, and Render infrastructure work out of the box.
 
 | Layer | Technology | Rationale |
 | :--- | :--- | :--- |
@@ -15,14 +15,14 @@ ToyRush 3D keeps **`draw_hunt`'s exact backend and deployment stack** so all roo
 
 ### Exact File Reuse Map from `draw_hunt-main`
 
-| `draw_hunt` File | Action in ToyRush 3D | Notes |
+| `draw_hunt` File | Action in Speed Rush | Notes |
 | :--- | :--- | :--- |
 | `app.py` | **Reuse** | Swap `drawing, gameplay` socket registrations for `race` |
-| `render.yaml`, `procfile`, `requirements.txt` | **Reuse verbatim** | Rename service to `toyrush_3d` in `render.yaml` |
+| `render.yaml`, `procfile`, `requirements.txt` | **Reuse verbatim** | Rename service to `speed_rush` in `render.yaml` |
 | `game/manager.py` | **Reuse verbatim** | `RoomManager`, 4-letter codes, `sid` index, and `sweep()` need zero changes |
 | `sockets/common.py` | **Reuse verbatim** | Shared error/validation helpers |
 | `sockets/connection.py` | **Reuse verbatim** | Disconnect grace period & `room_update` broadcast |
-| `static/js/identity.js` | **Reuse verbatim** | Change storage keys to `toyrush_uid` / `toyrush_name` |
+| `static/js/identity.js` | **Reuse verbatim** | Change storage keys to `speed_rush_uid` / `speed_rush_name` |
 | `static/js/socket.js` | **Reuse verbatim** | Socket.IO connection wrapper |
 | `config.py` | **Adapt** | Keep room/lifecycle constants; replace drawing/scoring constants with racing physics & pickup constants |
 | `game/player.py` | **Adapt** | Replace `score/has_guessed/is_drawer` with `car_color`, `grid_slot`, `finished`, `finish_time_ms` |
