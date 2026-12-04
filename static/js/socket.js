@@ -1,4 +1,5 @@
-/* WebSocket-first Socket.IO connector for Speed Rush. */
+/* Socket.IO connector for Speed Rush: websocket first, polling fallback,
+ * reconnects forever with a capped back-off. */
 window.GameSocket = (function () {
   "use strict";
 
@@ -7,8 +8,11 @@ window.GameSocket = (function () {
       transports: ["websocket", "polling"],
       upgrade: true,
       reconnection: true,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 500,
-      reconnectionDelayMax: 3000,
+      reconnectionDelayMax: 4000,
+      randomizationFactor: 0.4,
+      timeout: 8000,
     });
   }
 
