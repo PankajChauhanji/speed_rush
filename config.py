@@ -1,5 +1,5 @@
 """
-Central configuration for ToyRush 3D.
+Central configuration for Speed Rush.
 """
 import os
 
