@@ -1,7 +1,7 @@
 # Render Blueprint — deploy with: New > Blueprint, point at this repo.
 services:
   - type: web
-    name: toyrush-3d
+    name: speed-rush
     runtime: python
     plan: free
     buildCommand: "pip install -r requirements.txt"
