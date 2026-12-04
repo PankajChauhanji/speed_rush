@@ -4,15 +4,18 @@ Speed Rush — Application Entrypoint.
 import eventlet
 eventlet.monkey_patch()
 
+import gzip
+import hashlib
 import logging
 import os
+import re
 
-from flask import Flask, render_template, request
+from flask import Flask, redirect, render_template, request, url_for
 from flask_socketio import SocketIO
 
 from config import Config
-from game.manager import room_manager
-from sockets import connection, lobby, race
+from game.manager import RoomFullError, room_manager
+from sockets import connection, director, lobby, race
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,19 +23,98 @@ logging.basicConfig(
 )
 log = logging.getLogger("speed_rush")
 
+CODE_RE = re.compile(r"^[%s]{%d}$" % (Config.CODE_ALPHABET, Config.CODE_LENGTH))
+
 
 def create_app() -> Flask:
     app = Flask(__name__)
     app.config.from_object(Config)
+    # Versioned static URLs (?v=<content hash>) can be cached "forever":
+    # a deploy that changes a file changes its URL, so nobody runs old JS/CSS.
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 60 * 60 * 24 * 365
     return app
 
 
 app = create_app()
 
+_static_hashes: dict[tuple[str, float], str] = {}
+
+
+def _static_version(filename: str) -> str:
+    """Short content hash, recomputed only when the file's mtime changes."""
+    path = os.path.join(app.static_folder, filename)
+    try:
+        mtime = os.stat(path).st_mtime
+    except OSError:
+        return "0"
+    key = (filename, mtime)
+    ver = _static_hashes.get(key)
+    if ver is None:
+        with open(path, "rb") as fh:
+            ver = hashlib.md5(fh.read()).hexdigest()[:10]
+        for old_key in [k for k in _static_hashes if k[0] == filename]:
+            del _static_hashes[old_key]
+        _static_hashes[key] = ver
+    return ver
+
+
+@app.url_defaults
+def _version_static_urls(endpoint, values):
+    if endpoint == "static" and "filename" in values and "v" not in values:
+        values["v"] = _static_version(values["filename"])
+
+
+# Compressed copies of versioned static files, built once per file version
+# (~60 KB total for this app). Cuts first-load JS/CSS transfer by ~75%.
+_gzip_cache: dict[tuple[str, str], bytes] = {}
+_GZIP_TYPES = ("application/javascript", "text/javascript", "text/css", "text/html")
+
+
+def _maybe_gzip(response):
+    if (
+        response.status_code != 200
+        or "gzip" not in request.headers.get("Accept-Encoding", "")
+        or response.headers.get("Content-Encoding")
+        or response.mimetype not in _GZIP_TYPES
+    ):
+        return response
+    response.direct_passthrough = False
+    version = request.args.get("v")
+    key = (request.path, version) if (request.endpoint == "static" and version) else None
+    body = _gzip_cache.get(key) if key else None
+    if body is None:
+        raw = response.get_data()
+        if len(raw) < 1024:
+            return response
+        body = gzip.compress(raw, compresslevel=6)
+        if key:
+            _gzip_cache[key] = body
+    response.set_data(body)
+    response.headers["Content-Encoding"] = "gzip"
+    response.headers["Content-Length"] = str(len(body))
+    response.headers.add("Vary", "Accept-Encoding")
+    return response
+
+
+@app.after_request
+def _cache_headers(response):
+    if request.endpoint == "static" and request.args.get("v"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.endpoint != "static":
+        # Pages and API answers always come fresh: no stale room page / state.
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+    return _maybe_gzip(response)
+
+
 socketio = SocketIO(
     app,
     async_mode="eventlet",
     cors_allowed_origins=app.config["CORS_ORIGINS"],
+    ping_interval=Config.PING_INTERVAL,
+    ping_timeout=Config.PING_TIMEOUT,
+    max_http_buffer_size=Config.MAX_HTTP_BUFFER,
+    # No per-socket copy of the Flask session: saves memory, nothing uses it.
+    manage_session=False,
     logger=False,
     engineio_logger=False,
 )
@@ -40,7 +122,8 @@ socketio = SocketIO(
 connection.register(socketio)
 lobby.register(socketio)
 race.register(socketio)
-lobby.start_sweeper(socketio)
+director.start_sweeper(socketio)
+director.start_race_ticker(socketio)
 
 
 @app.route("/")
@@ -51,19 +134,45 @@ def index():
 @app.route("/api/create-room", methods=["POST"])
 def create_room():
     data = request.get_json(silent=True) or {}
-    user_id = (data.get("user_id") or "").strip()
+    user_id = str(data.get("user_id") or "").strip()[:64]
     if not user_id:
         return {"error": "missing user_id"}, 400
-    room = room_manager.create_room(host_id=user_id)
-    log.info("room created: %s (host %s)", room.code, user_id)
+    with room_manager.lock:
+        try:
+            room = room_manager.create_room(host_id=user_id)
+        except RoomFullError:
+            log.warning("create-room refused: server at room cap")
+            return {"error": "Server is busy right now. Try again in a minute."}, 503
+    log.info("room created: %s (host %s) [%d rooms]", room.code, user_id, len(room_manager.rooms))
     return {"code": room.code}, 201
+
+
+@app.route("/api/room/<code>")
+def room_status(code: str):
+    """Lets the landing page check a code before navigating to it."""
+    code = (code or "").strip().upper()
+    with room_manager.lock:
+        room = room_manager.get_room(code) if CODE_RE.match(code) else None
+        if room is None:
+            return {"exists": False}, 200
+        return {
+            "exists": True,
+            "state": room.state,
+            "players": len(room.players),
+            "full": len(room.players) >= Config.MAX_PLAYERS,
+        }, 200
 
 
 @app.route("/room/<code>")
 def room_page(code: str):
+    code = (code or "").strip().upper()
+    with room_manager.lock:
+        exists = CODE_RE.match(code) and room_manager.get_room(code) is not None
+    if not exists:
+        return redirect(url_for("index", missing=code[:8]))
     return render_template(
         "room.html",
-        room_code=code.upper(),
+        room_code=code,
         max_players=Config.MAX_PLAYERS,
         car_colors=Config.CAR_COLORS,
         car_models=Config.CAR_MODELS,
@@ -79,11 +188,13 @@ def room_page(code: str):
 
 @app.route("/healthz")
 def healthz():
-    return {"status": "ok", "rooms": len(room_manager.rooms)}, 200
+    with room_manager.lock:
+        stats = room_manager.stats()
+    return {"status": "ok", **stats}, 200
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
     log.info("starting Speed Rush server on http://localhost:%d", port)
-    socketio.run(app, host="0.0.0.0", port=port, debug=debug)
+    socketio.run(app, host="0.0.0.0", port=port, debug=debug, use_reloader=False)
