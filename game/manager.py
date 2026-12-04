@@ -1,5 +1,5 @@
 """
-RoomManager: in-memory registry of all active ToyRush 3D rooms.
+RoomManager: in-memory registry of all active Speed Rush rooms.
 
 Reused directly from draw_hunt. A single shared instance (`room_manager`) holds
 every room for this process, which is why production must run a single worker
