@@ -11,6 +11,7 @@ window.RaceHUD = (function () {
   const boostStatus = document.getElementById("hud-boost-status");
   const boostSlots = Array.from(document.querySelectorAll("#hud-boost-slots .boost-slot"));
   const boostActiveBar = document.getElementById("hud-boost-active-bar");
+  const touchBoost = document.getElementById("touch-boost");
 
   const rankEl = document.getElementById("hud-rank");
   const totalEl = document.getElementById("hud-total");
@@ -21,7 +22,39 @@ window.RaceHUD = (function () {
 
   const speedEl = document.getElementById("hud-speed");
   const speedArc = document.getElementById("hud-speed-arc");
+  const speedoEl = document.getElementById("hud-speedo");
   const SPEEDO_MAX_KMH = 300;
+
+  // Speedometer dial: a tick every 25 km/h, labelled every 100. The arc runs
+  // 270 degrees clockwise from bottom-left (135 deg) to bottom-right (405 deg).
+  (function buildSpeedoTicks() {
+    const g = document.getElementById("speedo-ticks");
+    if (!g) return;
+    const NS = "http://www.w3.org/2000/svg";
+    const steps = SPEEDO_MAX_KMH / 25;
+    for (let i = 0; i <= steps; i++) {
+      const kmh = i * 25;
+      const major = kmh % 100 === 0;
+      const a = ((135 + (270 * i) / steps) * Math.PI) / 180;
+      const r1 = major ? 40 : 43;
+      const r2 = 46.5;
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("x1", (60 + r1 * Math.cos(a)).toFixed(2));
+      line.setAttribute("y1", (60 + r1 * Math.sin(a)).toFixed(2));
+      line.setAttribute("x2", (60 + r2 * Math.cos(a)).toFixed(2));
+      line.setAttribute("y2", (60 + r2 * Math.sin(a)).toFixed(2));
+      line.setAttribute("class", major ? "speedo-tick major" : "speedo-tick");
+      g.appendChild(line);
+      if (major) {
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("x", (60 + 33 * Math.cos(a)).toFixed(2));
+        t.setAttribute("y", (60 + 33 * Math.sin(a)).toFixed(2));
+        t.setAttribute("class", "speedo-label");
+        t.textContent = String(kmh);
+        g.appendChild(t);
+      }
+    }
+  })();
   const draftBadge = document.getElementById("hud-draft-badge");
   const speedLines = document.getElementById("speed-lines-overlay");
   const minimapCanvas = document.getElementById("minimap-canvas");
@@ -57,6 +90,16 @@ window.RaceHUD = (function () {
     if (cache.get(key) === v) return;
     cache.set(key, v);
     el.style.width = v + "%";
+  }
+  // Meter fills are driven by a CSS variable so the same element can run
+  // horizontally (desktop) or vertically (phone rail).
+  function setFill(el, pct) {
+    if (!el) return;
+    const key = (el.id || "") + ":f";
+    const v = Math.round(pct * 2) / 2;
+    if (cache.get(key) === v) return;
+    cache.set(key, v);
+    el.style.setProperty("--fill", v + "%");
   }
   function setClass(el, cls, on) {
     if (!el) return;
@@ -160,7 +203,7 @@ window.RaceHUD = (function () {
   function update(state, trackLength, racers, trackCurve) {
     const pct = Math.max(0, Math.min(100, Math.round(state.fuel)));
     setText(fuelPct, pct + "%");
-    setWidth(fuelBar, pct);
+    setFill(fuelBar, pct);
     const low = pct <= 25;
     setClass(fuelBar, "low", low);
     setClass(fuelBar, "amber", !low && pct <= 50);
@@ -177,8 +220,11 @@ window.RaceHUD = (function () {
     }
     const isBoosting = state.boostTimer > 0;
     setClass(boostTile, "boosting", isBoosting);
+    setClass(speedoEl, "boosting", isBoosting);
+    setClass(touchBoost, "ready", !isBoosting && state.boostCharges > 0);
+    setClass(touchBoost, "firing", isBoosting);
     setText(boostStatus, isBoosting ? "BOOST!" : state.boostCharges > 0 ? "SPACE" : "—");
-    setWidth(
+    setFill(
       boostActiveBar,
       isBoosting ? Math.max(0, Math.min(100, (state.boostTimer / state.boostDuration) * 100)) : 0
     );
