@@ -1,4 +1,4 @@
-/* Landing page: create a room or join one with a 4-letter code (reused from draw_hunt). */
+/* Landing page: create a room or join one with a 4-letter code. */
 (function () {
   "use strict";
 
@@ -39,21 +39,28 @@
 
     fetch("/api/create-room", {
       method: "POST",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: Identity.getUserId() }),
     })
       .then(function (r) {
-        if (!r.ok) throw new Error("create failed");
-        return r.json();
+        return r.json().then(function (body) {
+          if (!r.ok) {
+            const err = new Error("create failed");
+            err.userMessage = body && body.error;
+            throw err;
+          }
+          return body;
+        });
       })
       .then(function (data) {
         if (data && data.code) goToRoom(data.code);
         else throw new Error("no code returned");
       })
-      .catch(function () {
-        showError("Couldn't create a room. Try again.");
+      .catch(function (err) {
+        showError((err && err.userMessage) || "Couldn't create a room. Try again.");
         createBtn.disabled = false;
-        createBtn.textContent = "Create a race room";
+        createBtn.textContent = "Create Race Room";
       });
   });
 
@@ -69,7 +76,29 @@
       return;
     }
     Identity.setName(name);
-    goToRoom(code);
+    joinBtn.disabled = true;
+
+    // Check the room is really there before leaving this page.
+    fetch("/api/room/" + code, { cache: "no-store" })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; });
+      })
+      .then(function (info) {
+        if (!info || !info.exists) {
+          showError("Room " + code + " doesn't exist. Check the code or create a new room.");
+        } else if (info.full) {
+          showError("Room " + code + " is full.");
+        } else {
+          goToRoom(code);
+          return;
+        }
+        joinBtn.disabled = false;
+        codeInput.focus();
+      })
+      .catch(function () {
+        // Network hiccup: let the room page try (it reports a missing room itself).
+        goToRoom(code);
+      });
   });
 
   codeInput.addEventListener("keydown", function (e) {
@@ -81,4 +110,22 @@
 
   const remembered = Identity.getName();
   if (remembered) nameInput.value = remembered;
+
+  // Sent here from /room/CODE when that room no longer exists.
+  const params = new URLSearchParams(window.location.search);
+  const missing = (params.get("missing") || "").toUpperCase();
+  if (missing) {
+    showError("Room " + missing + " doesn't exist anymore. Create a new room or check the code.");
+    codeInput.value = "";
+    history.replaceState(null, "", "/");
+  }
+
+  // Coming back via the browser's back button must not show a stale page.
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) {
+      createBtn.disabled = false;
+      joinBtn.disabled = false;
+      createBtn.textContent = "Create Race Room";
+    }
+  });
 })();
