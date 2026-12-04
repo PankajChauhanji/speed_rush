@@ -1,4 +1,4 @@
-/* Shared 3D Open-Top Car Builder for ToyRush 3D (used by both Lobby Showroom & Race Scene).
+/* Shared 3D Open-Top Car Builder for Speed Rush (used by both Lobby Showroom & Race Scene).
  *
  * Supports two distinct open-top car models:
  *  - "roadster": Apex Roadster (sculpted convertible sports car + chrome roll bar)
