@@ -202,6 +202,10 @@ window.RaceScene3D = (function () {
   const sharedFuelTex = makeFuelLabelTexture();
   const sharedChevronLeftTex = makeChevronTexture(true);
   const sharedChevronRightTex = makeChevronTexture(false);
+  // Module-level, reused by every race: never disposed (see CarModels.disposeTree).
+  [sharedFuelTex, sharedChevronLeftTex, sharedChevronRightTex].forEach(function (t) {
+    if (t) t.userData.shared = true;
+  });
 
   function buildCurvedRibbon(sStart, sEnd, step, width, xOffset, yOffset, curve) {
     const segs = Math.max(2, Math.ceil((sEnd - sStart) / step));
@@ -408,12 +412,17 @@ window.RaceScene3D = (function () {
     }
 
     const rearZ = isTruck ? -2.60 : -2.48;
+    // Every standing vehicle blinks in sync, so they all share ONE material
+    // (one colour update per frame, and the lights batch together).
+    let hazardMat = hazardList && hazardList[0];
+    if (!hazardMat) {
+      hazardMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+      if (hazardList) hazardList.push(hazardMat);
+    }
     [-0.86, 0.86].forEach(function (hx) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-      const hz = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.1), mat);
+      const hz = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.1), hazardMat);
       hz.position.set(hx, 0.72, rearZ);
       g.add(hz);
-      if (hazardList) hazardList.push(mat);
     });
 
     const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.38, 12);
@@ -526,67 +535,107 @@ window.RaceScene3D = (function () {
     return { group: backdrop, orb, orbMat, mtnMat, cloudMat };
   }
 
+  /* All particles are ONE instanced mesh (one draw call instead of up to 200).
+   * Per-particle colour uses instanceColor; per-particle fade uses a small
+   * instanceAlpha attribute patched into MeshBasicMaterial. */
   function createParticlePool(scene) {
     const MAX = 200;
-    const pool = [];
     const geo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
-    for (let i = 0; i < MAX; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.visible = false;
-      scene.add(mesh);
-      pool.push({ mesh, mat, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.5 });
-    }
-    let cursor = 0;
+    const alpha = new Float32Array(MAX);
+    const alphaAttr = new THREE.InstancedBufferAttribute(alpha, 1);
+    alphaAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("instanceAlpha", alphaAttr);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
+    mat.onBeforeCompile = function (shader) {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float instanceAlpha;\nvarying float vInstAlpha;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvInstAlpha = instanceAlpha;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vInstAlpha;")
+        .replace("vec4 diffuseColor = vec4( diffuse, opacity );", "vec4 diffuseColor = vec4( diffuse, opacity * vInstAlpha );");
+    };
+    const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.setColorAt(0, new THREE.Color(0xffffff)); // allocates instanceColor
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false; // instances move freely; bounds would go stale
+    mesh.count = 0;
+    scene.add(mesh);
 
-    function spawn(x, y, z, colorHex, count, spread, upVel, maxLife) {
+    const px = new Float32Array(MAX), py = new Float32Array(MAX), pz = new Float32Array(MAX);
+    const vx = new Float32Array(MAX), vy = new Float32Array(MAX), vz = new Float32Array(MAX);
+    const life = new Float32Array(MAX), maxLife = new Float32Array(MAX);
+    const tmpColor = new THREE.Color();
+    const m4 = new THREE.Matrix4();
+    let cursor = 0;
+    let alive = 0;
+
+    function spawn(x, y, z, colorHex, count, spread, upVel, maxL) {
+      tmpColor.setHex(colorHex);
       for (let i = 0; i < count; i++) {
-        const p = pool[cursor];
+        const k = cursor;
         cursor = (cursor + 1) % MAX;
-        p.mesh.position.set(
-          x + (Math.random() - 0.5) * 0.8,
-          y + Math.random() * 0.4,
-          z + (Math.random() - 0.5) * 0.8
-        );
-        p.vx = (Math.random() - 0.5) * (spread || 5);
-        p.vy = (upVel || 3) + Math.random() * 3.5;
-        p.vz = (Math.random() - 0.5) * (spread || 5);
-        p.life = maxLife || 0.55;
-        p.maxLife = p.life;
-        p.mat.color.setHex(colorHex);
-        p.mat.opacity = 0.92;
-        p.mesh.scale.set(1, 1, 1);
-        p.mesh.visible = true;
+        if (life[k] <= 0) alive++;
+        px[k] = x + (Math.random() - 0.5) * 0.8;
+        py[k] = y + Math.random() * 0.4;
+        pz[k] = z + (Math.random() - 0.5) * 0.8;
+        vx[k] = (Math.random() - 0.5) * (spread || 5);
+        vy[k] = (upVel || 3) + Math.random() * 3.5;
+        vz[k] = (Math.random() - 0.5) * (spread || 5);
+        life[k] = maxL || 0.55;
+        maxLife[k] = life[k];
+        mesh.setColorAt(k, tmpColor);
       }
+      mesh.instanceColor.needsUpdate = true;
     }
 
     function update(dt) {
+      if (alive === 0) {
+        mesh.count = 0;
+        return;
+      }
+      let highest = -1;
+      alive = 0;
       for (let i = 0; i < MAX; i++) {
-        const p = pool[i];
-        if (p.life <= 0) continue;
-        p.life -= dt;
-        if (p.life <= 0) {
-          p.mesh.visible = false;
+        if (life[i] <= 0) {
+          alpha[i] = 0;
+          m4.makeScale(0, 0, 0);
+          mesh.setMatrixAt(i, m4);
           continue;
         }
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
-        p.vy -= 9.5 * dt;
-        const t = p.life / p.maxLife;
-        p.mat.opacity = t * 0.9;
+        life[i] -= dt;
+        if (life[i] <= 0) {
+          alpha[i] = 0;
+          m4.makeScale(0, 0, 0);
+          mesh.setMatrixAt(i, m4);
+          continue;
+        }
+        alive++;
+        highest = i;
+        px[i] += vx[i] * dt;
+        py[i] += vy[i] * dt;
+        pz[i] += vz[i] * dt;
+        vy[i] -= 9.5 * dt;
+        const t = life[i] / maxLife[i];
+        alpha[i] = t * 0.9;
         const sc = 0.4 + (1 - t) * 1.1;
-        p.mesh.scale.set(sc, sc, sc);
+        m4.makeScale(sc, sc, sc);
+        m4.setPosition(px[i], py[i], pz[i]);
+        mesh.setMatrixAt(i, m4);
       }
+      mesh.count = highest + 1;
+      mesh.instanceMatrix.needsUpdate = true;
+      alphaAttr.needsUpdate = true;
     }
 
     return { spawn, update };
   }
 
+  /* Skid marks: ONE instanced mesh, ring buffer of 160 marks. */
   function createSkidPool(scene) {
     const MAX = 160;
-    const pool = [];
     const geo = new THREE.PlaneGeometry(0.32, 1.35);
+    geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color: 0x090d16,
       transparent: true,
@@ -594,24 +643,27 @@ window.RaceScene3D = (function () {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    for (let i = 0; i < MAX; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      m.visible = false;
-      scene.add(m);
-      pool.push(m);
-    }
+    const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    scene.add(mesh);
+    const m4 = new THREE.Matrix4();
     let cursor = 0;
+    let used = 0;
 
     function lay(curve, localX, sPos) {
-      [-0.85, 0.85].forEach(function (wheelOffset) {
-        const m = pool[cursor];
-        cursor = (cursor + 1) % MAX;
+      for (let w = 0; w < 2; w++) {
+        const wheelOffset = w === 0 ? -0.85 : 0.85;
         const wp = curve.toWorld(localX + wheelOffset, sPos - 1.15, 0.035);
-        m.position.set(wp.x, wp.y, wp.z);
-        m.rotation.set(0, wp.heading, 0);
-        m.rotateX(-Math.PI / 2);
-        m.visible = true;
-      });
+        m4.makeRotationY(wp.heading);
+        m4.setPosition(wp.x, wp.y, wp.z);
+        mesh.setMatrixAt(cursor, m4);
+        cursor = (cursor + 1) % MAX;
+        if (used < MAX) used++;
+      }
+      mesh.count = used;
+      mesh.instanceMatrix.needsUpdate = true;
     }
 
     return { lay };
@@ -648,8 +700,20 @@ window.RaceScene3D = (function () {
       500
     );
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Quality budget: phones render at most 1.5x pixels and skip MSAA (on a
+    // high-density screen it is nearly invisible and very expensive). The
+    // adaptive loop in render() lowers resolution further if frames drop.
+    const dpr = window.devicePixelRatio || 1;
+    const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
+    const maxRatio = Math.min(dpr, isTouch ? 1.5 : 2);
+    const minRatio = Math.min(maxRatio, isTouch ? 0.6 : 0.75);
+    let pixelRatio = maxRatio;
+    const renderer = new THREE.WebGLRenderer({
+      antialias: dpr < 1.5 && !isTouch,
+      powerPreference: "high-performance",
+      stencil: false,
+    });
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(mountEl.clientWidth, mountEl.clientHeight);
     mountEl.appendChild(renderer.domElement);
 
@@ -667,9 +731,15 @@ window.RaceScene3D = (function () {
     const horizon = createHorizonBackdrop();
     scene.add(horizon.group);
 
+    // Everything that never moves goes under staticRoot, which is merged
+    // into a few batches and frozen once the scene is built (static_batch.js).
+    const staticRoot = new THREE.Group();
+    staticRoot.name = "static-scenery";
+    scene.add(staticRoot);
+
     // Terrain ribbon (grass)
     const groundMat = new THREE.MeshLambertMaterial({ color: initialTheme.grass.clone(), side: THREE.DoubleSide });
-    scene.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, 14, 380, 0, -0.22, curve), groundMat));
+    staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, 14, 380, 0, -0.22, curve), groundMat));
 
     // Shimmering Water Zone under Suspension Bridge (35% -> 60%)
     const waterMat = new THREE.MeshStandardMaterial({
@@ -678,16 +748,16 @@ window.RaceScene3D = (function () {
       metalness: 0.35,
       side: THREE.DoubleSide,
     });
-    scene.add(new THREE.Mesh(buildCurvedRibbon(bridgeStart, bridgeEnd, 12, 340, 0, -0.09, curve), waterMat));
+    staticRoot.add(new THREE.Mesh(buildCurvedRibbon(bridgeStart, bridgeEnd, 12, 340, 0, -0.09, curve), waterMat));
 
     // Sidewalks / bridge deck edges
     const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8, side: THREE.DoubleSide });
     [-11.8, 11.8].forEach(function (sx) {
-      scene.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, ribbonStep, 7.2, sx, -0.02, curve), sidewalkMat));
+      staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, ribbonStep, 7.2, sx, -0.02, curve), sidewalkMat));
     });
 
     // Curved 4-lane textured asphalt highway
-    scene.add(
+    staticRoot.add(
       new THREE.Mesh(
         buildCurvedRibbon(sStart, sEnd, ribbonStep, 15.0, 0, 0.0, curve),
         new THREE.MeshStandardMaterial({
@@ -704,7 +774,7 @@ window.RaceScene3D = (function () {
       side: THREE.DoubleSide,
     });
     [-7.75, 7.75].forEach(function (cx) {
-      scene.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, ribbonStep, 0.72, cx, 0.06, curve), curbMat));
+      staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, ribbonStep, 0.72, cx, 0.06, curve), curbMat));
     });
 
     // Dashed lane dividers
@@ -729,7 +799,7 @@ window.RaceScene3D = (function () {
       }
     });
     dashMesh.instanceMatrix.needsUpdate = true;
-    scene.add(dashMesh);
+    staticRoot.add(dashMesh);
 
     // ---- ZONE LANDMARKS ----
     // 1. Suspension Bridge Towers (35% -> 60%)
@@ -751,7 +821,7 @@ window.RaceScene3D = (function () {
       tower.add(crossMid);
       tower.position.set(wp.x, wp.y, wp.z);
       tower.rotation.y = wp.heading;
-      scene.add(tower);
+      staticRoot.add(tower);
     }
 
     // 2. Neon Highway Tunnel (62% -> 78%)
@@ -777,7 +847,7 @@ window.RaceScene3D = (function () {
       rib.add(strip);
       rib.position.set(wp.x, wp.y, wp.z);
       rib.rotation.y = wp.heading;
-      scene.add(rib);
+      staticRoot.add(rib);
     }
 
     // 3. Stadium Grandstands near Finish (80% -> 100%)
@@ -798,7 +868,7 @@ window.RaceScene3D = (function () {
         st.add(canopy);
         st.position.set(wp.x, wp.y, wp.z);
         st.rotation.y = wp.heading;
-        scene.add(st);
+        staticRoot.add(st);
       });
     }
 
@@ -825,7 +895,7 @@ window.RaceScene3D = (function () {
         sg.add(board);
         sg.position.set(wp.x, wp.y, wp.z);
         sg.rotation.y = wp.heading;
-        scene.add(sg);
+        staticRoot.add(sg);
       }
     }
 
@@ -864,7 +934,7 @@ window.RaceScene3D = (function () {
         im.setMatrixAt(idx, dummy.matrix);
       });
       im.instanceMatrix.needsUpdate = true;
-      scene.add(im);
+      staticRoot.add(im);
     });
     dummy.scale.set(1, 1, 1);
 
@@ -915,9 +985,9 @@ window.RaceScene3D = (function () {
     trunkMesh.instanceMatrix.needsUpdate = true;
     crownLow.instanceMatrix.needsUpdate = true;
     crownTop.instanceMatrix.needsUpdate = true;
-    scene.add(trunkMesh);
-    scene.add(crownLow);
-    scene.add(crownTop);
+    staticRoot.add(trunkMesh);
+    staticRoot.add(crownLow);
+    staticRoot.add(crownTop);
 
     // Streetlamps (skip tunnel)
     const lampPositions = [];
@@ -953,8 +1023,8 @@ window.RaceScene3D = (function () {
     });
     poleMesh.instanceMatrix.needsUpdate = true;
     bulbMesh.instanceMatrix.needsUpdate = true;
-    scene.add(poleMesh);
-    scene.add(bulbMesh);
+    staticRoot.add(poleMesh);
+    staticRoot.add(bulbMesh);
 
     // Parked Shoulder Cars
     const roadsideColors = ["#cbd5e1", "#60a5fa", "#fb923c", "#a78bfa", "#34d399", "#f472b6"];
@@ -971,13 +1041,13 @@ window.RaceScene3D = (function () {
       const wp = curve.toWorld(side * 11.6, s, 0.06);
       parked.position.set(wp.x, wp.y, wp.z);
       parked.rotation.y = wp.heading + (side > 0 ? 0 : Math.PI);
-      scene.add(parked);
+      staticRoot.add(parked);
     }
 
     // Start & Finish Gantries
     const checkTex = makeCheckeredTexture();
-    scene.add(createGantry(3.2, "START", "#16a34a", checkTex, curve));
-    scene.add(createGantry(trackLength, "FINISH", "#dc2626", checkTex, curve));
+    staticRoot.add(createGantry(3.2, "START", "#16a34a", checkTex, curve));
+    staticRoot.add(createGantry(trackLength, "FINISH", "#dc2626", checkTex, curve));
 
     // Road items: Fuel cans, Speed boosters, Big Standing Vehicles
     const obsShadowMat = new THREE.MeshBasicMaterial({
@@ -1004,9 +1074,38 @@ window.RaceScene3D = (function () {
       if (mesh) {
         const wp = curve.toWorld(item.x, item.z, 0);
         mesh.position.set(wp.x, wp.y, wp.z);
-        if (item.type === "obstacle") mesh.rotation.y = wp.heading;
-        scene.add(mesh);
+        if (item.type === "obstacle") {
+          mesh.rotation.y = wp.heading;
+          staticRoot.add(mesh); // parked hazards never move
+        } else {
+          scene.add(mesh); // pickups spin and shrink when collected
+        }
       }
+    });
+
+    // Pickups only move their "spinner" and get rescaled when collected: every
+    // other part (including the spinner's children) has a fixed LOCAL matrix.
+    animatedPickups.forEach(function (pk) {
+      const spinner = pk.userData.spinner;
+      pk.traverse(function (o) {
+        if (o === pk || o === spinner) return;
+        o.matrixAutoUpdate = false;
+        o.updateMatrix();
+      });
+    });
+
+    // Merge + freeze all static scenery (thousands of meshes -> a few hundred batches).
+    const batchT0 = performance.now();
+    const batchStats = StaticBatch.batch(staticRoot, {
+      cell: 220,
+      live: [groundMat].concat(hazardMats),
+    });
+    StaticBatch.freeze(staticRoot);
+    batchStats.ms = Math.round(performance.now() - batchT0);
+    horizon.orb.userData.noBatch = true;
+    StaticBatch.batch(horizon.group, { live: [horizon.cloudMat, horizon.orbMat] });
+    horizon.group.children.forEach(function (c) {
+      if (c !== horizon.orb) StaticBatch.freeze(c);
     });
 
     // Open-top Racer Cars (Apex Roadster or Formula Racer) + painted starting grid boxes
@@ -1233,9 +1332,52 @@ window.RaceScene3D = (function () {
       }
     }
 
+    // ---- adaptive resolution ----
+    // Average frame time over ~2 s windows: drop resolution one step when we
+    // can't hold ~45 fps, raise it again after sustained headroom.
+    let qWindowTime = 0;
+    let qWindowFrames = 0;
+    let qGoodWindows = 0;
+    function adaptQuality(dt) {
+      if (dt <= 0 || dt > 0.25) return; // tab switch / hitch: ignore
+      if (document.hidden || !document.hasFocus()) {
+        // Background / unfocused pages are throttled by the browser: that is
+        // not the GPU struggling, so don't lower quality because of it.
+        qWindowTime = 0;
+        qWindowFrames = 0;
+        return;
+      }
+      qWindowTime += dt;
+      qWindowFrames++;
+      if (qWindowTime < 2) return;
+      const fps = qWindowFrames / qWindowTime;
+      qWindowTime = 0;
+      qWindowFrames = 0;
+      let next = pixelRatio;
+      if (fps < 45 && pixelRatio > minRatio) {
+        next = Math.max(minRatio, pixelRatio - 0.25);
+        qGoodWindows = 0;
+      } else if (fps > 57 && pixelRatio < maxRatio) {
+        qGoodWindows++;
+        if (qGoodWindows >= 3) {
+          next = Math.min(maxRatio, pixelRatio + 0.25);
+          qGoodWindows = 0;
+        }
+      } else {
+        qGoodWindows = 0;
+      }
+      if (next !== pixelRatio) {
+        pixelRatio = next;
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(mountEl.clientWidth, Math.max(1, mountEl.clientHeight));
+      }
+    }
+
     let animTime = 0;
+    let lastHazHex = -1;
     function render(dt) {
       animTime += dt;
+      adaptQuality(dt);
       for (let i = 0; i < animatedPickups.length; i++) {
         const sp = animatedPickups[i].userData.spinner;
         if (sp) {
@@ -1245,8 +1387,11 @@ window.RaceScene3D = (function () {
       }
       const hazOn = Math.floor(animTime * 3) % 2 === 0;
       const hazHex = hazOn ? 0xffa500 : 0x78350f;
-      for (let i = 0; i < hazardMats.length; i++) {
-        hazardMats[i].color.setHex(hazHex);
+      if (hazHex !== lastHazHex) {
+        lastHazHex = hazHex;
+        for (let i = 0; i < hazardMats.length; i++) {
+          hazardMats[i].color.setHex(hazHex);
+        }
       }
       particles.update(dt);
       renderer.render(scene, camera);
@@ -1267,9 +1412,24 @@ window.RaceScene3D = (function () {
       return list;
     }
 
+    function removeCar(userId) {
+      const rec = carMeshes.get(userId);
+      if (!rec) return;
+      carMeshes.delete(userId);
+      CarModels.disposeTree(rec.mesh);
+    }
+
     function destroy() {
       window.removeEventListener("resize", onResize);
+      carMeshes.clear();
+      pickupMeshes.clear();
+      animatedPickups.length = 0;
+      hazardMats.length = 0;
+      if (scene.background && scene.background.isTexture) scene.background.dispose();
+      CarModels.disposeTree(scene);
+      renderer.renderLists.dispose();
       renderer.dispose();
+      if (renderer.forceContextLoss) renderer.forceContextLoss();
       mountEl.innerHTML = "";
     }
 
@@ -1281,6 +1441,22 @@ window.RaceScene3D = (function () {
       laySkidMark,
       triggerShake,
       getRacerList,
+      removeCar,
+      getStats: function () {
+        let meshes = 0, lights = 0, staticMeshes = 0, invisible = 0;
+        scene.traverse(function (o) {
+          if (o.isMesh) meshes++;
+          if (o.isLight) lights++;
+          if (o.isMesh && !o.visible) invisible++;
+        });
+        staticRoot.traverse(function (o) { if (o.isMesh) staticMeshes++; });
+        return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+          programs: renderer.info.programs ? renderer.info.programs.length : 0,
+          meshes: meshes, staticMeshes: staticMeshes, invisible: invisible, batch: batchStats,
+          lights: lights, pixelRatio: renderer.getPixelRatio() };
+      },
+      hasCar: function (userId) { return carMeshes.has(userId); },
       render,
       destroy,
     };
