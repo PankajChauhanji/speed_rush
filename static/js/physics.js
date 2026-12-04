@@ -75,8 +75,6 @@ window.RacePhysics = (function () {
         tryActivateBoost();
       } else if (e.code === "KeyH" && callbacks.onHorn) {
         callbacks.onHorn();
-      } else if (e.key >= "1" && e.key <= "4" && callbacks.onEmojiKey) {
-        callbacks.onEmojiKey(Number(e.key) - 1);
       }
     }
 
