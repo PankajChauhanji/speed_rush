@@ -1,4 +1,4 @@
-/* Procedural Web Audio API Engine & Race Sound Synthesizer for ToyRush 3D.
+/* Procedural Web Audio API Engine & Race Sound Synthesizer for Speed Rush.
  * Includes speed-reactive engine, turbo whoosh, countdown beeps, pickup chimes,
  * side-swipe & heavy rear-crash thuds, finish fanfare, and playful dual-tone car horn!
  */
