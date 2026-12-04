@@ -1,4 +1,4 @@
-/* Live 3D Lobby Showroom Turntable for ToyRush 3D.
+/* Live 3D Lobby Showroom Turntable for Speed Rush.
  * Renders a slowly rotating 3D preview of the player's chosen car model, paint, and decal.
  */
 window.LobbyShowroom = (function () {
