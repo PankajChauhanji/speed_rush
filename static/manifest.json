@@ -1,0 +1,22 @@
+{
+  "name": "Speed Rush — Race Your Friends",
+  "short_name": "Speed Rush",
+  "description": "3D arcade racing with friends in private rooms. Share a code and race live.",
+  "id": "/",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "theme_color": "#070b18",
+  "background_color": "#070b18",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/static/icons/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "/static/icons/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "/static/icons/maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" },
+    { "src": "/static/icons/icon.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any" }
+  ],
+  "lang": "en",
+  "dir": "ltr"
+}
