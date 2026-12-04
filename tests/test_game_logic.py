@@ -41,8 +41,8 @@ class TestRoomAndManager(unittest.TestCase):
         self.assertEqual(room.track_length, 5000)
         self.assertEqual(room.time_theme, "cycle")
 
-        p1, _ = room.add_or_reattach_player("u1", "Alex", "sid1")
-        p2, _ = room.add_or_reattach_player("u2", "Sam", "sid2")
+        p1, _, _ = room.add_or_reattach_player("u1", "Alex", "sid1")
+        p2, _, _ = room.add_or_reattach_player("u2", "Sam", "sid2")
         self.assertNotEqual(p1.car_color, p2.car_color)
 
         self.assertTrue(room.set_car_color("u2", "#10b981"))
@@ -81,15 +81,18 @@ class TestRoomAndManager(unittest.TestCase):
 
     def test_host_migration_and_sweeper(self):
         mgr = RoomManager()
-        room = mgr.create_room(host_id="u1")
-        room.add_or_reattach_player("u1", "Host", "sid1")
-        room.add_or_reattach_player("u2", "Friend", "sid2")
+        room = mgr.create_room(host_id="u1", now=90.0)
+        room.add_or_reattach_player("u1", "Host", "sid1", now=91.0)
+        room.add_or_reattach_player("u2", "Friend", "sid2", now=92.0)
         room.mark_disconnected("u1", now=100.0)
-        mgr.sweep(now=105.0)
+        mgr.sweep(now=100.0 + Config.HOST_GRACE - 1)
         self.assertEqual(room.host_id, "u1")
-        changes = mgr.sweep(now=120.0)
+        changes = mgr.sweep(now=100.0 + Config.HOST_GRACE + 1)
         self.assertEqual(room.host_id, "u2")
-        self.assertIn(room.code, changes["host"])
+        self.assertIn(room.code, changes["roster"])
+        # Offline seat is removed after the disconnect grace.
+        mgr.sweep(now=100.0 + Config.DISCONNECT_GRACE + 1)
+        self.assertNotIn("u1", room.players)
 
 
 if __name__ == "__main__":
