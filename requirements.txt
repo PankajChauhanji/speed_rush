@@ -1,0 +1,6 @@
+Flask==3.0.3
+Flask-SocketIO==5.4.1
+# eventlet >= 0.40.3 is required for websocket/HTTP CVE fixes.
+eventlet==0.41.0
+# Pinned < 26: gunicorn 26.0.0 removed the bundled eventlet/gevent workers.
+gunicorn==23.0.0
