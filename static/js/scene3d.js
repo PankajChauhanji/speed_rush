@@ -1,4 +1,4 @@
-/* Three.js 3D Studio-Grade Arcade Renderer for ToyRush 3D.
+/* Three.js 3D Studio-Grade Arcade Renderer for Speed Rush.
  *
  * Features:
  * - Shared CarModels (Apex Roadster & Formula Racer open-top designs + decals + animated driver)
