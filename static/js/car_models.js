@@ -113,6 +113,10 @@ window.CarModels = (function () {
       });
       sharedRoadsterGeo = buildRoadsterGeometry();
       sharedF1TubGeo = buildF1TubGeometry();
+      // Reused by every car for the whole page life: disposeTree skips them.
+      sharedShadowMat.userData.shared = true;
+      sharedRoadsterGeo.userData.shared = true;
+      sharedF1TubGeo.userData.shared = true;
     }
   }
 
@@ -488,5 +492,38 @@ window.CarModels = (function () {
     return root;
   }
 
-  return { createCar, makeShadowTexture };
+  /* Free every GPU resource under an Object3D (geometries, materials, textures).
+   * Removing a mesh from the scene does NOT free them; without this each race
+   * and each showroom repaint leaks GPU memory until the tab is closed. */
+  function disposeTree(root) {
+    if (!root) return;
+    const seen = new Set();
+    function isShared(res) {
+      return res && res.userData && res.userData.shared;
+    }
+    function freeMaterial(mat) {
+      if (!mat || seen.has(mat) || isShared(mat)) return;
+      seen.add(mat);
+      Object.keys(mat).forEach(function (key) {
+        const val = mat[key];
+        if (val && val.isTexture && !seen.has(val) && !isShared(val)) {
+          seen.add(val);
+          val.dispose();
+        }
+      });
+      mat.dispose();
+    }
+    root.traverse(function (obj) {
+      if (obj.geometry && !seen.has(obj.geometry) && !isShared(obj.geometry)) {
+        seen.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      if (Array.isArray(obj.material)) obj.material.forEach(freeMaterial);
+      else freeMaterial(obj.material);
+      if (obj.isLight && obj.shadow && obj.shadow.map) obj.shadow.map.dispose();
+    });
+    if (root.parent) root.parent.remove(root);
+  }
+
+  return { createCar, makeShadowTexture, disposeTree };
 })();
