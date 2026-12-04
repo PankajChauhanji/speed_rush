@@ -1,11 +1,14 @@
-/* Low-latency 20 Hz state sender + 90ms buffered remote car interpolation. */
+/* Low-latency 20 Hz state sender + 90ms buffered remote car interpolation.
+ * The server batches every racer's state into one ``cars`` packet per tick:
+ *   {g: race_gen, c: [[grid_slot, x, z, v, yaw, boosting, braking], ...]}
+ * grid_slot -> user_id comes from the race grid (slotMap). */
 window.NetSync = (function () {
   "use strict";
 
   const INTERP_DELAY_MS = 90;
   const MAX_EXTRAP_MS = 200;
 
-  function create(socket, sendHz) {
+  function create(socket, sendHz, slotMap) {
     const sendIntervalMs = 1000 / (sendHz || 20);
     let lastSendMs = 0;
     // Map<user_id, Array<{t, x, z, v, y, b, k}>>
@@ -18,6 +21,7 @@ window.NetSync = (function () {
 
     function maybeSendLocal(nowMs, state) {
       if (nowMs - lastSendMs < sendIntervalMs) return;
+      if (!socket.connected) return; // never queue stale positions while offline
       lastSendMs = nowMs;
       socket.emit("car_state", {
         x: Math.round(state.x * 100) / 100,
@@ -27,6 +31,22 @@ window.NetSync = (function () {
         b: state.boostTimer > 0 ? 1 : 0,
         k: state.braking ? 1 : 0,
       });
+    }
+
+    function pushBatch(packet, localUserId, raceGen) {
+      if (!packet || !Array.isArray(packet.c)) return;
+      if (raceGen != null && packet.g !== raceGen) return; // packet from an older race
+      for (let i = 0; i < packet.c.length; i++) {
+        const row = packet.c[i];
+        if (!row) continue;
+        const uid = slotMap ? slotMap.get(row[0]) : row[0];
+        if (!uid || uid === localUserId) continue;
+        pushRemote({ u: uid, x: row[1], z: row[2], v: row[3], y: row[4], b: row[5], k: row[6] });
+      }
+    }
+
+    function drop(userId) {
+      buffers.delete(userId);
     }
 
     function pushRemote(pkt) {
@@ -112,7 +132,7 @@ window.NetSync = (function () {
       };
     }
 
-    return { reset, maybeSendLocal, pushRemote, sampleRemote };
+    return { reset, maybeSendLocal, pushRemote, pushBatch, drop, sampleRemote };
   }
 
   return { create };
