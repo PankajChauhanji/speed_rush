@@ -46,14 +46,14 @@ speed_rush/
 ├── render.yaml             # Render Blueprint deployment config
 ├── game/
 │   ├── __init__.py
-│   ├── manager.py          # RoomManager + sid index + sweeper (reused from draw_hunt)
+│   ├── manager.py          # RoomManager: unique codes, sid index, sweeper, memory caps
 │   ├── player.py           # Player model (user_id, name, car_color, race state)
 │   ├── room.py             # Room lifecycle, lobby settings, finish order
 │   └── track.py            # Deterministic track layout generator (fuel, boosters, obstacles)
 ├── sockets/
 │   ├── __init__.py
-│   ├── common.py           # Shared socket helpers/guards (reused from draw_hunt)
-│   ├── connection.py       # Connect/disconnect + grace period (reused from draw_hunt)
+│   ├── common.py           # Lock, broadcast, race-end helpers
+│   ├── connection.py       # Connect/disconnect (stale-socket safe) + sync heartbeat
 │   ├── lobby.py            # Create/join room, car color picker, start race
 │   ├── director.py         # Countdown & race timer background greenlets
 │   └── race.py             # Hot-path position relay + finish validation
@@ -61,7 +61,7 @@ speed_rush/
 │   ├── css/
 │   │   └── style.css       # Lobby UI + top HUD tiles styling
 │   └── js/
-│       ├── identity.js     # Persistent user_id & name (reused from draw_hunt)
+│       ├── identity.js     # Per-tab user_id & name
 │       ├── socket.js       # Socket.IO client wrapper (reused from draw_hunt)
 │       ├── landing.js      # Create / join room page
 │       ├── lobby.js        # Player roster, color picker, host controls
@@ -90,7 +90,38 @@ Requires **Python 3.10+** (Python 3.12 recommended to match `render.yaml`).
    ```
 3. **Test multiplayer locally:**
    - Open `http://localhost:5000` in your main browser, create a room, and pick a car color.
-   - Open a second **Incognito** window (so `localStorage` generates a distinct `user_id`), join with the 4-letter room code, pick another color, and click **Start Race**.
+   - Open a second **tab** (each tab is its own racer — `user_id` lives in `sessionStorage`), join with the 4-letter room code, pick another color, and click **Start Race**.
+4. **Run the tests:**
+   ```bash
+   python -m unittest tests.test_game_logic tests.test_sockets
+   ```
+
+## Rooms, Reconnection & Cleanup
+
+| Situation | What happens |
+| :--- | :--- |
+| Create room | `POST /api/create-room` reserves a unique 4-letter code. Codes of closed rooms are not reused for 15 min, so an old link never lands in a stranger's room. |
+| Join by code | The landing page checks `GET /api/room/<code>` first; `/room/<code>` for a missing room redirects home with a message. |
+| Refresh / network drop | The seat (and car, mid-race) is kept for `DISCONNECT_GRACE` (20 s); the same tab reattaches to it. A late `disconnect` from an old socket is ignored. |
+| Same racer opened in two tabs | The newest socket takes the seat; the old tab shows "Opened somewhere else". |
+| Phone slept / missed update | The page sends a `sync` heartbeat every 8 s and re-joins if the server doesn't have its socket on file or it missed a `room_update`. |
+| Host drops | Crown moves after `HOST_GRACE` (6 s); immediately if the host leaves. |
+| Leave / Exit | Lobby **Leave**, in-race **✕ Exit** (or `Esc`) → *Leave Room* or *Stop & Watch*, and **Leave Room** on the results screen. The race ends or returns to lobby when no unfinished racer is left. |
+| Server restart / room deleted | Clients see a "Room closed" notice instead of a dead lobby. |
+| Memory | Never-entered rooms are deleted after 2 min, empty rooms after 60 s, races are time-capped, live rooms are capped at 400. `GET /healthz` reports rooms / players / sockets. |
+
+During a race, clients send their car state at 20 Hz and the server sends **one batched `cars` packet per room per tick** instead of relaying every packet to every player.
+
+## Performance Notes
+
+- **Static scenery batching** (`static/js/static_batch.js`): every mesh that never moves is merged by material into one geometry per 220 m cell and its matrices are frozen. A 7 km track goes from ~3,100 meshes to ~1,100 (≈550 static batches), with per-frame CPU roughly halved.
+- **Particles and skid marks** are two `InstancedMesh`es (1 draw call each instead of up to 360).
+- **Adaptive resolution**: phones render at ≤1.5× pixel density without MSAA; resolution steps down if a visible, focused tab can't hold ~45 fps, and back up after sustained headroom.
+- **HUD** writes to the DOM only when a value changes; minimap at ~30 Hz.
+- **Netcode**: `car_state` is handled by a raw python-socketio handler (no Flask request context); the server sends one `cars` packet per room at 30 Hz with grid slots instead of user ids. The ticker idles at 2 Hz when no race is running.
+- Debug in the browser console during a race: `__sr.stats()` (draw calls, meshes, pixel ratio), `__sr.fps`, `__sr.frameMs`.
+
+Static JS/CSS URLs carry a content hash (`?v=…`) and are cached long-term; HTML and API responses are `no-store`, so after a deploy nobody runs old code.
 
 ## Environment Variables
 
