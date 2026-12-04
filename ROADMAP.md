@@ -1,4 +1,4 @@
-# ToyRush 3D — Phased Implementation Roadmap
+# Speed Rush — Phased Implementation Roadmap
 
 Build in this exact order—each phase produces a runnable, testable milestone. Because the room/socket/Render core is carried over from **`draw_hunt`**, Phase 0 and Phase 1 take minimal time and let you focus immediately on the 3D racing experience.
 
