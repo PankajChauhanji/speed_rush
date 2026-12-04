@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="ToyRush 3D — Vibrant 3D multiplayer racing with friends in private rooms." />
+  <title>ToyRush 3D — Arcade Group Racing</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body class="landing">
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <main class="card landing-card">
+    <div class="racing-stripe-bar"></div>
+    <div class="brand">
+      <span class="brand-badge">🏎️</span>
+      <h1>ToyRush <span>3D</span></h1>
+    </div>
+    <p class="tagline">Choose your roadster or formula racer, share a code, and race friends live.</p>
+
+    <label class="field-label" for="name-input">Racer Name</label>
+    <input id="name-input" class="field" maxlength="20" placeholder="e.g. Alex" autocomplete="off" />
+
+    <button id="create-btn" class="btn btn-primary btn-lg">Create Race Room</button>
+
+    <div class="divider"><span>or join a friend's room</span></div>
+
+    <div class="join-row">
+      <input id="code-input" class="field code-field" maxlength="4" placeholder="CODE" autocomplete="off" />
+      <button id="join-btn" class="btn btn-accent">Join</button>
+    </div>
+
+    <p id="landing-error" class="error" role="alert"></p>
+    <div class="feature-chips">
+      <span>🏁 Up to {{ max_players }} Friends</span>
+      <span>🌅 Dynamic Day-Night</span>
+      <span>⚡ Shared Fuel & Boosts</span>
+    </div>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/identity.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/landing.js') }}"></script>
+</body>
+</html>
