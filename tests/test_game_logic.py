@@ -1,4 +1,4 @@
-"""Unit tests for ToyRush 3D pure game logic (no sockets required)."""
+"""Unit tests for Speed Rush pure game logic (no sockets required)."""
 import unittest
 
 from config import Config
