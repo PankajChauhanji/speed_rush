@@ -1,5 +1,5 @@
 """
-Background race clock & countdown director for ToyRush 3D.
+Background race clock & countdown director for Speed Rush.
 
 Uses non-blocking socketio.start_background_task + socketio.sleep (eventlet
 greenlets) guarded by `room.race_gen` so stale timers from an ended or reset
@@ -11,7 +11,7 @@ from config import Config
 from game.manager import room_manager
 from .common import broadcast_room
 
-log = logging.getLogger("toyrush_3d.director")
+log = logging.getLogger("speed_rush.director")
 
 
 def start_countdown(socketio, code: str, race_gen: int, payload: dict) -> None:
