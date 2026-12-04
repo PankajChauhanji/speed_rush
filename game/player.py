@@ -1,5 +1,5 @@
 """
-Player model for ToyRush 3D.
+Player model for Speed Rush.
 """
 from dataclasses import dataclass, field
 
