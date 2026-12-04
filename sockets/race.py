@@ -1,5 +1,5 @@
 """
-Real-time race socket handlers for ToyRush 3D.
+Real-time race socket handlers for Speed Rush.
 Includes hot-path car_state relay, player_emote (horn/reactions), and race_finish.
 """
 import logging
@@ -11,7 +11,7 @@ from game.manager import room_manager
 from .common import broadcast_room
 from . import director
 
-log = logging.getLogger("toyrush_3d.race")
+log = logging.getLogger("speed_rush.race")
 
 
 def register(socketio) -> None:
