@@ -1,17 +1,32 @@
 """
-Background race clock & countdown director for Speed Rush.
+Background tasks for Speed Rush (eventlet greenlets via socketio.start_background_task).
 
-Uses non-blocking socketio.start_background_task + socketio.sleep (eventlet
-greenlets) guarded by `room.race_gen` so stale timers from an ended or reset
-race never interfere with a new race.
+Per race (guarded by ``room.race_gen`` so a stale timer from an ended / reset
+race can never touch a newer one):
+  * countdown  -> race_go
+  * finish grace after the first finisher
+  * a hard time cap so an abandoned race always ends
+
+Process-wide (started once from app.py):
+  * race ticker: one batched ``cars`` packet per racing room per tick
+  * sweeper: expires offline players, migrates hosts, deletes dead rooms
 """
 import logging
+import time
+import traceback
 
 from config import Config
 from game.manager import room_manager
-from .common import broadcast_room
+from .common import broadcast_room, end_race
 
 log = logging.getLogger("speed_rush.director")
+
+
+def _live(code: str, race_gen: int, state: str):
+    room = room_manager.get_room(code)
+    if not room or room.race_gen != race_gen or room.state != state:
+        return None
+    return room
 
 
 def start_countdown(socketio, code: str, race_gen: int, payload: dict) -> None:
@@ -20,13 +35,16 @@ def start_countdown(socketio, code: str, race_gen: int, payload: dict) -> None:
 
     def _countdown_task():
         socketio.sleep(Config.COUNTDOWN_SEC)
-        room = room_manager.get_room(code)
-        if not room or room.race_gen != race_gen or room.state != "COUNTDOWN":
-            return
-        server_ts = room.begin_racing()
-        log.info("room %s: GO! (gen=%d)", code, race_gen)
-        socketio.emit("race_go", {"server_ts": server_ts, "race_gen": race_gen}, to=code)
-        broadcast_room(socketio, room)
+        with room_manager.lock:
+            room = _live(code, race_gen, "COUNTDOWN")
+            if not room:
+                return
+            server_ts = room.begin_racing()
+            log.info("room %s: GO! (gen=%d)", code, race_gen)
+            socketio.emit("race_go", {"server_ts": server_ts, "race_gen": race_gen}, to=code)
+            broadcast_room(socketio, room)
+            cap = room.race_max_sec()
+        _start_race_cap(socketio, code, race_gen, cap)
 
     socketio.start_background_task(_countdown_task)
 
@@ -35,12 +53,74 @@ def start_finish_grace(socketio, code: str, race_gen: int) -> None:
     """Give remaining racers FINISH_GRACE_SEC after 1st place crosses."""
     def _grace_task():
         socketio.sleep(Config.FINISH_GRACE_SEC)
-        room = room_manager.get_room(code)
-        if not room or room.race_gen != race_gen or room.state != "RACING":
-            return
-        results = room.finish_race()
-        log.info("room %s: finish grace expired, ending race", code)
-        socketio.emit("race_ended", {"results": results}, to=code)
-        broadcast_room(socketio, room)
+        with room_manager.lock:
+            room = _live(code, race_gen, "RACING")
+            if room:
+                log.info("room %s: finish grace expired", code)
+                end_race(socketio, room, "finish")
 
     socketio.start_background_task(_grace_task)
+
+
+def _start_race_cap(socketio, code: str, race_gen: int, seconds: float) -> None:
+    def _cap_task():
+        socketio.sleep(seconds)
+        with room_manager.lock:
+            room = _live(code, race_gen, "RACING")
+            if room:
+                log.info("room %s: race hit the %ds cap", code, int(seconds))
+                end_race(socketio, room, "finish")
+
+    socketio.start_background_task(_cap_task)
+
+
+def start_race_ticker(socketio) -> None:
+    interval = 1.0 / max(1, Config.STATE_FLUSH_HZ)
+    idle_interval = 0.5
+
+    def _tick_loop():
+        racing = False
+        while True:
+            # Nobody racing anywhere: wake twice a second, not 30 times.
+            socketio.sleep(interval if racing else idle_interval)
+            try:
+                with room_manager.lock:
+                    racing = False
+                    outgoing = []
+                    for code, room in room_manager.rooms.items():
+                        if room.state != "RACING":
+                            continue
+                        racing = True
+                        batch = room.take_net_batch()
+                        if batch:
+                            outgoing.append((code, {"g": room.race_gen, "c": batch}))
+                for code, packet in outgoing:
+                    socketio.emit("cars", packet, to=code)
+            except Exception:
+                log.error("race ticker failed:\n%s", traceback.format_exc())
+
+    socketio.start_background_task(_tick_loop)
+
+
+def start_sweeper(socketio) -> None:
+    def _sweep_loop():
+        while True:
+            socketio.sleep(Config.SWEEP_INTERVAL)
+            try:
+                with room_manager.lock:
+                    changes = room_manager.sweep(now=time.time())
+                    for code in changes["deleted"]:
+                        log.info("sweeper deleted room %s", code)
+                    for code, outcome in changes["race"].items():
+                        room = room_manager.get_room(code)
+                        if room:
+                            end_race(socketio, room, outcome)
+                            changes["roster"].discard(code)
+                    for code in changes["roster"]:
+                        room = room_manager.get_room(code)
+                        if room and room.has_connected():
+                            broadcast_room(socketio, room)
+            except Exception:
+                log.error("sweeper failed:\n%s", traceback.format_exc())
+
+    socketio.start_background_task(_sweep_loop)
