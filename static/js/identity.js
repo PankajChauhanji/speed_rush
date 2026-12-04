@@ -6,8 +6,8 @@
 window.Identity = (function () {
   "use strict";
 
-  const UID_KEY = "toyrush_uid";
-  const NAME_KEY = "toyrush_name";
+  const UID_KEY = "speed_rush_uid";
+  const NAME_KEY = "speed_rush_name";
 
   function getUserId() {
     let id = localStorage.getItem(UID_KEY);
