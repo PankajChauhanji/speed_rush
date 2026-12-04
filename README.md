@@ -1,6 +1,6 @@
-# ToyRush 3D — Real-Time Multiplayer Group Racing Game
+# Speed Rush — Real-Time Multiplayer Group Racing Game
 
-**ToyRush 3D** is a lightweight, low-latency 3D multiplayer racing game built with **Flask**, **Flask-SocketIO**, and **Three.js**, designed for playing casually with friends in private rooms and deploying cleanly to **Render**.
+**Speed Rush** is a lightweight, low-latency 3D multiplayer racing game built with **Flask**, **Flask-SocketIO**, and **Three.js**, designed for playing casually with friends in private rooms and deploying cleanly to **Render**.
 
 It reuses the battle-tested room, lobby, identity, reconnection, and Render deployment foundation from **`draw_hunt`** (`app.py`, `game/manager.py`, `sockets/connection.py`, `static/js/identity.js`, `render.yaml`) and replaces the drawing canvas with a smooth 3D arcade toy-car racing engine.
 
@@ -38,7 +38,7 @@ It reuses the battle-tested room, lobby, identity, reconnection, and Render depl
 ## Project Structure
 
 ```text
-toyrush_3d/
+speed_rush/
 ├── app.py                  # Flask + SocketIO entrypoint (reused from draw_hunt)
 ├── config.py               # Centralized race physics, room limits, and env vars
 ├── requirements.txt        # Pinned Flask, Flask-SocketIO, eventlet, gunicorn==23.0.0
