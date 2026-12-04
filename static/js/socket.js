@@ -1,4 +1,4 @@
-/* WebSocket-first Socket.IO connector for ToyRush 3D. */
+/* WebSocket-first Socket.IO connector for Speed Rush. */
 window.GameSocket = (function () {
   "use strict";
 
