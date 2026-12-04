@@ -209,6 +209,7 @@
 
   function goHome() {
     leaving = true;
+    Orientation.release();
     stopHeartbeat();
     try {
       socket.disconnect();
@@ -286,8 +287,12 @@
   }
 
   // ---- Mobile touch controls ----
-  // Each control tracks its own touch identifiers, so several thumbs work at
-  // once and a finger can slide across the steering pad without lifting.
+  // Every control derives its state from the browser's own list of fingers
+  // currently on it (e.targetTouches) on EVERY touch event, instead of keeping
+  // its own add/remove bookkeeping. A missed "touchend" (palm touch, fast tap,
+  // gesture swallowed by the browser) can therefore never leave a control stuck
+  // on. As a backstop, when no finger is on the screen at all, everything is
+  // released.
   function haptic(ms) {
     if (navigator.vibrate) {
       try {
@@ -302,102 +307,265 @@
     if (physics) physics.setTouchKey(key, on);
   }
 
-  function bindHoldControl(el, key) {
-    const ids = new Set();
-    function sync() {
-      const on = ids.size > 0;
-      if (el.classList.contains("pressed") !== on) el.classList.toggle("pressed", on);
+  const touchControlsList = [];
+
+  // A simple hold button (steer left / steer right / boost).
+  function holdControl(el, key) {
+    let on = false;
+    function apply(next) {
+      if (next === on) return;
+      on = next;
+      el.classList.toggle("pressed", on);
+      if (on) haptic(key === "boost" ? 25 : 8);
       setTouch(key, on);
     }
-    el.addEventListener("touchstart", function (e) {
+    function onTouch(e) {
       e.preventDefault();
-      const wasEmpty = ids.size === 0;
-      for (let i = 0; i < e.changedTouches.length; i++) ids.add(e.changedTouches[i].identifier);
-      if (wasEmpty) haptic(key === "boost" ? 25 : 8);
-      sync();
-    }, { passive: false });
-    function release(e) {
-      e.preventDefault();
-      for (let i = 0; i < e.changedTouches.length; i++) ids.delete(e.changedTouches[i].identifier);
-      sync();
+      apply(e.targetTouches.length > 0);
     }
-    el.addEventListener("touchend", release, { passive: false });
-    el.addEventListener("touchcancel", release, { passive: false });
-    return function reset() {
-      ids.clear();
-      el.classList.remove("pressed");
-    };
-  }
-
-  function bindSteerPad(pad) {
-    const halves = {};
-    pad.querySelectorAll(".steer-half").forEach(function (h) {
-      halves[h.dataset.side] = h;
+    ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(function (type) {
+      el.addEventListener(type, onTouch, { passive: false });
     });
-    const sides = new Map(); // touch id -> "left" | "right"
-    let shown = { left: false, right: false };
-    function sync() {
-      let left = false;
-      let right = false;
-      sides.forEach(function (side) {
-        if (side === "left") left = true;
-        else right = true;
-      });
-      if (left !== shown.left || right !== shown.right) {
-        if ((left && !shown.left) || (right && !shown.right)) haptic(6);
-        shown = { left: left, right: right };
-        halves.left.classList.toggle("active", left);
-        halves.right.classList.toggle("active", right);
-      }
-      setTouch("left", left && !right);
-      setTouch("right", right && !left);
-    }
-    function sideOf(touch) {
-      const r = pad.getBoundingClientRect();
-      return touch.clientX < r.left + r.width / 2 ? "left" : "right";
-    }
-    function track(e) {
-      e.preventDefault();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        sides.set(t.identifier, sideOf(t));
-      }
-      sync();
-    }
-    function release(e) {
-      e.preventDefault();
-      for (let i = 0; i < e.changedTouches.length; i++) sides.delete(e.changedTouches[i].identifier);
-      sync();
-    }
-    pad.addEventListener("touchstart", track, { passive: false });
-    pad.addEventListener("touchmove", track, { passive: false });
-    pad.addEventListener("touchend", release, { passive: false });
-    pad.addEventListener("touchcancel", release, { passive: false });
-    return function reset() {
-      sides.clear();
-      shown = { left: false, right: false };
-      halves.left.classList.remove("active");
-      halves.right.classList.remove("active");
-    };
+    return { el: el, release: function () { apply(false); } };
   }
 
-  const touchResets = [];
+  // One vertical throttle: finger in the top half = GAS, bottom half = BRAKE.
+  // Sliding between halves switches without lifting.
+  function throttleControl(el) {
+    const gasHalf = el.querySelector('[data-zone="up"]');
+    const brakeHalf = el.querySelector('[data-zone="down"]');
+    let gas = false;
+    let brake = false;
+    function apply(nextGas, nextBrake) {
+      if (nextGas !== gas) {
+        gas = nextGas;
+        gasHalf.classList.toggle("pressed", gas);
+        if (gas) haptic(8);
+        setTouch("up", gas);
+      }
+      if (nextBrake !== brake) {
+        brake = nextBrake;
+        brakeHalf.classList.toggle("pressed", brake);
+        if (brake) haptic(12);
+        setTouch("down", brake);
+      }
+    }
+    function onTouch(e) {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const mid = r.top + r.height / 2;
+      let g = false;
+      let b = false;
+      for (let i = 0; i < e.targetTouches.length; i++) {
+        if (e.targetTouches[i].clientY < mid) g = true;
+        else b = true;
+      }
+      apply(g, b);
+    }
+    ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(function (type) {
+      el.addEventListener(type, onTouch, { passive: false });
+    });
+    return { el: el, release: function () { apply(false, false); } };
+  }
+
+  function releaseAllTouch() {
+    touchControlsList.forEach(function (c) {
+      c.release();
+    });
+  }
+
   if (touchControls) {
     const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
     if (isTouch) {
       touchControls.classList.remove("hidden");
       document.body.classList.add("is-touch");
     }
-    const pad = document.getElementById("steer-pad");
-    if (pad) touchResets.push(bindSteerPad(pad));
     touchControls.querySelectorAll("[data-touch-key]").forEach(function (btn) {
-      touchResets.push(bindHoldControl(btn, btn.dataset.touchKey));
+      touchControlsList.push(holdControl(btn, btn.dataset.touchKey));
+    });
+    const throttle = document.getElementById("throttle");
+    if (throttle) touchControlsList.push(throttleControl(throttle));
+
+    // Backstop on EVERY touch anywhere: e.touches is the browser's list of all
+    // fingers on the screen right now. A control that no live finger started on
+    // is released, so a control whose own touchend was lost frees itself the
+    // moment any other finger touches the screen.
+    function reconcile(e) {
+      const live = e.touches;
+      touchControlsList.forEach(function (c) {
+        for (let i = 0; i < live.length; i++) {
+          if (c.el.contains(live[i].target)) return;
+        }
+        c.release();
+      });
+    }
+    ["touchstart", "touchend", "touchcancel"].forEach(function (type) {
+      window.addEventListener(type, reconcile, { passive: true });
+    });
+    window.addEventListener("blur", releaseAllTouch);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) releaseAllTouch();
     });
     // Long-press on the race view must never open the browser's menu.
     raceStage.addEventListener("contextmenu", function (e) {
       e.preventDefault();
     });
   }
+
+  // ---- Landscape for phones ----
+  // Browsers only allow a page to lock orientation from a tap and while in
+  // full screen (Android Chrome / Samsung Internet / installed app). iPhone
+  // Safari has no lock at all, so there the prompt explains how to rotate.
+  const Orientation = (function () {
+    const overlay = document.getElementById("rotate-overlay");
+    const textEl = document.getElementById("rotate-text");
+    const goBtn = document.getElementById("rotate-go-btn");
+    const skipBtn = document.getElementById("rotate-skip-btn");
+    const rotateBtn = document.getElementById("rotate-btn");
+    const SKIP_KEY = "speed_rush_keep_portrait";
+    const DEFAULT_TEXT = textEl ? textEl.textContent : "";
+    const portraitQuery = window.matchMedia("(orientation: portrait)");
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    let lockedTo = null; // orientation we locked ("landscape" | "portrait")
+    let weFullscreened = false;
+
+    function isPhone() {
+      return document.body.classList.contains("is-touch");
+    }
+    function inRace() {
+      return !!scene3d && !raceStage.classList.contains("hidden");
+    }
+    function skipped() {
+      try {
+        return sessionStorage.getItem(SKIP_KEY) === "1";
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // Some in-app browsers never settle these promises (neither allow nor
+    // refuse); cap the wait so the player always gets an answer.
+    function withTimeout(promise, ms) {
+      return Promise.race([
+        promise,
+        new Promise(function (_, reject) {
+          setTimeout(function () {
+            reject(new Error("timeout"));
+          }, ms);
+        }),
+      ]);
+    }
+
+    async function lockTo(kind) {
+      // requestFullscreen must start inside the tap: it is the first await.
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await withTimeout(document.documentElement.requestFullscreen({ navigationUI: "hide" }), 1500);
+          weFullscreened = true;
+        }
+      } catch (e) {
+        /* full screen refused or unanswered: the lock below will likely fail too */
+      }
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          await withTimeout(screen.orientation.lock(kind), 1500);
+          lockedTo = kind;
+          return true;
+        }
+      } catch (e) {
+        /* not supported here (iPhone) or not allowed */
+      }
+      return false;
+    }
+
+    function release() {
+      if (lockedTo) {
+        try {
+          screen.orientation.unlock();
+        } catch (e) {
+          /* nothing locked */
+        }
+        lockedTo = null;
+      }
+      if (weFullscreened && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(function () {});
+      }
+      weFullscreened = false;
+      refresh();
+    }
+
+    function hideOverlay() {
+      if (overlay) overlay.classList.add("hidden");
+      if (textEl) textEl.textContent = DEFAULT_TEXT;
+      if (goBtn) goBtn.classList.remove("hidden");
+    }
+
+    function refresh() {
+      if (!overlay || !rotateBtn) return;
+      const racing = isPhone() && inRace();
+      rotateBtn.classList.toggle("hidden", !racing);
+      if (racing && portraitQuery.matches && !skipped()) overlay.classList.remove("hidden");
+      else hideOverlay();
+    }
+
+    function manualHint() {
+      if (!textEl) return;
+      textEl.textContent = isIOS
+        ? "Turn your phone sideways. If the screen doesn't rotate, switch off Rotation Lock in Control Centre."
+        : "Turn your phone sideways. If the screen doesn't rotate, switch on Auto-rotate in quick settings.";
+      if (goBtn) goBtn.classList.add("hidden");
+    }
+
+    if (goBtn) {
+      goBtn.addEventListener("click", function () {
+        lockTo("landscape").then(function (ok) {
+          if (ok) hideOverlay();
+          else manualHint();
+        });
+      });
+    }
+    if (skipBtn) {
+      skipBtn.addEventListener("click", function () {
+        try {
+          sessionStorage.setItem(SKIP_KEY, "1");
+        } catch (e) {
+          /* storage blocked */
+        }
+        hideOverlay();
+      });
+    }
+    if (rotateBtn) {
+      rotateBtn.addEventListener("click", function () {
+        const target = portraitQuery.matches ? "landscape" : "portrait";
+        lockTo(target).then(function (ok) {
+          if (ok) return;
+          if (target === "landscape") {
+            if (overlay) overlay.classList.remove("hidden");
+            manualHint();
+          } else {
+            RaceHUD.showToast("Turn your phone upright to play in portrait", 2200);
+          }
+        });
+      });
+    }
+
+    const onChange = function () {
+      refresh();
+    };
+    if (portraitQuery.addEventListener) portraitQuery.addEventListener("change", onChange);
+    else if (portraitQuery.addListener) portraitQuery.addListener(onChange);
+    document.addEventListener("fullscreenchange", function () {
+      if (!document.fullscreenElement) {
+        // Leaving full screen drops any orientation lock with it.
+        weFullscreened = false;
+        lockedTo = null;
+      }
+      refresh();
+    });
+
+    return { refresh: refresh, release: release };
+  })();
 
   copyCodeBtn.addEventListener("click", function () {
     navigator.clipboard
@@ -608,6 +776,7 @@
 
     if (room.state === "LOBBY") {
       teardownRace();
+      Orientation.release(); // lobby is usable upright again
       resultsShownGen = null;
       lobbyView.classList.remove("hidden");
       raceStage.classList.add("hidden");
@@ -663,6 +832,7 @@
     countdownOverlay.classList.add("hidden");
     spectatorBanner.classList.add("hidden");
     if (exitModal) exitModal.classList.add("hidden");
+    Orientation.refresh();
   }
 
   function launchRaceStage(payload, alreadyRacing) {
@@ -670,9 +840,7 @@
     activeRaceGen = payload.race_gen;
     resultsShownGen = null;
     RaceHUD.resetCache();
-    touchResets.forEach(function (reset) {
-      reset();
-    });
+    releaseAllTouch();
     if (showroom) showroom.pause();
     finishOverlay.classList.add("hidden");
     lobbyView.classList.add("hidden");
@@ -769,6 +937,7 @@
 
     lastFrameMs = performance.now();
     rafId = requestAnimationFrame(raceLoop);
+    Orientation.refresh();
   }
 
   function raceLoop(nowMs) {

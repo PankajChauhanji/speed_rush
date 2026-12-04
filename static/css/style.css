@@ -769,7 +769,7 @@ kbd {
 /* ============================================================
    Phone / touch race layout (body.is-touch)
    Right rail: speedometer -> vertical fuel + boost -> minimap.
-   Bottom: steering pad (left) and pedals (right).
+   Bottom: steering buttons (left), boost + throttle (right).
    ============================================================ */
 body.is-touch .race-stage,
 body.is-touch .touch-controls,
@@ -812,26 +812,28 @@ body.is-touch .draft-badge { font-size: 0.5rem; bottom: -6px; padding: 1px 5px; 
 body.is-touch .speedo.boosting { box-shadow: 0 0 16px rgba(249, 115, 22, 0.6); }
 
 body.is-touch .hud-meters {
-  top: calc(132px + env(safe-area-inset-top));
+  top: calc(130px + env(safe-area-inset-top));
   bottom: auto;
-  right: calc(8px + env(safe-area-inset-right));
-  width: 76px;
-  height: 128px;
-  padding: 8px 6px 6px;
+  right: calc(23px + env(safe-area-inset-right)); /* centred under the speedo */
+  width: 46px;
+  height: 118px;
+  padding: 7px 6px 6px;
+  border-radius: 12px;
   justify-content: center;
-  gap: 12px;
+  gap: 7px;
 }
-body.is-touch .meter-icon { font-size: 0.78rem; }
-body.is-touch .meter-val { min-width: 0; font-size: 0.52rem; }
-body.is-touch .meter-track { width: 9px; }
-body.is-touch .boost-slots { width: 12px; }
+body.is-touch .meter-row { gap: 4px; }
+body.is-touch .meter-icon { font-size: 0.66rem; }
+body.is-touch .meter-val { min-width: 0; font-size: 0.5rem; letter-spacing: 0; }
+body.is-touch .meter-track { width: 7px; }
+body.is-touch .boost-slots { width: 8px; gap: 3px; }
 body.is-touch .boost-row .meter-val { display: none; }
 body.is-touch .speedo-tick:not(.major),
 body.is-touch .speedo-label { display: none; }
 body.is-touch .speedo-readout { padding-top: 0; }
 
 body.is-touch .minimap-wrap {
-  top: calc(268px + env(safe-area-inset-top));
+  top: calc(258px + env(safe-area-inset-top));
   bottom: auto;
   left: auto;
   right: calc(8px + env(safe-area-inset-right));
@@ -840,143 +842,130 @@ body.is-touch .minimap-wrap {
   border-radius: 12px;
 }
 
-body.is-touch .race-toast { top: auto; bottom: calc(196px + env(safe-area-inset-bottom)); font-size: 0.8rem; max-width: calc(100vw - 32px); text-align: center; }
-body.is-touch .proximity-bar { bottom: calc(176px + env(safe-area-inset-bottom)); }
+body.is-touch .race-toast { top: auto; bottom: calc(206px + env(safe-area-inset-bottom)); font-size: 0.8rem; max-width: calc(100vw - 32px); text-align: center; }
+body.is-touch .proximity-bar { bottom: calc(186px + env(safe-area-inset-bottom)); }
 body.is-touch .spectator-banner,
 body.is-touch .grace-banner,
-body.is-touch .victory-banner { bottom: calc(176px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); font-size: 0.78rem; white-space: nowrap; }
+body.is-touch .victory-banner { bottom: calc(186px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); font-size: 0.78rem; white-space: nowrap; }
 
 body.is-touch .hud-pos-rank { font-size: 1.2rem; }
 
 /* ---------- Touch controls ---------- */
 .touch-controls {
   position: fixed;
-  left: calc(12px + env(safe-area-inset-left));
-  right: calc(12px + env(safe-area-inset-right));
-  bottom: calc(14px + env(safe-area-inset-bottom));
+  left: calc(14px + env(safe-area-inset-left));
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   pointer-events: none;
   z-index: 27;
 }
+.steer-group, .drive-group { pointer-events: auto; display: flex; align-items: flex-end; }
+.steer-group { gap: 18px; }
+.drive-group { gap: 12px; align-items: center; }
 
-/* Steering pad */
-.steer-pad {
-  pointer-events: auto;
+.steer-btn, .t-boost, .throttle {
   touch-action: none;
-  display: flex;
-  align-items: stretch;
-  width: 172px;
-  height: 86px;
-  border-radius: 43px;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.62), rgba(2, 6, 23, 0.72));
-  border: 1.5px solid rgba(148, 163, 184, 0.35);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(6px);
-  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
-.steer-half {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.08s ease;
-}
-.steer-half svg { width: 34px; height: 34px; fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.08s ease, stroke 0.08s ease; }
-.steer-half.active { background: radial-gradient(circle at center, rgba(56, 189, 248, 0.55), rgba(56, 189, 248, 0.12) 70%); }
-.steer-half.active svg { stroke: #fff; transform: scale(1.15); filter: drop-shadow(0 0 6px #38bdf8); }
-.steer-divider { width: 1.5px; margin: 16px 0; background: rgba(148, 163, 184, 0.35); }
 
-/* Pedal cluster: boost above brake, tall gas pedal on the right */
-.pedal-cluster {
-  pointer-events: auto;
-  display: grid;
-  grid-template-columns: 66px 76px;
-  grid-template-rows: 52px 80px;
-  gap: 8px 10px;
-  align-items: end;
-}
-.t-boost, .pedal {
-  touch-action: none;
-  border: none;
-  color: #fff;
-  font-weight: 800;
-  letter-spacing: 1px;
-  cursor: pointer;
-  transition: transform 0.07s ease, filter 0.07s ease, box-shadow 0.07s ease;
-}
-.t-boost {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: center;
-  width: 52px;
-  height: 52px;
+/* Steering: round buttons with a clear gap */
+.steer-btn {
+  width: 70px;
+  height: 70px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  background: radial-gradient(circle at 50% 35%, rgba(30, 41, 59, 0.78), rgba(2, 6, 23, 0.82));
+  border: 1.5px solid rgba(148, 163, 184, 0.4);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 0.07s ease, background 0.07s ease, box-shadow 0.07s ease;
+}
+.steer-btn svg { width: 30px; height: 30px; fill: none; stroke: rgba(255, 255, 255, 0.9); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.steer-btn.pressed {
+  transform: scale(0.93);
+  background: radial-gradient(circle at 50% 40%, rgba(56, 189, 248, 0.85), rgba(2, 132, 199, 0.75));
+  border-color: #bae6fd;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.75);
+}
+
+/* Boost */
+.t-boost {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
   background: radial-gradient(circle at 35% 30%, #67e8f9, #0284c7 70%);
   border: 2px solid rgba(255, 255, 255, 0.55);
-  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.55);
-  opacity: 0.45;
+  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.5);
+  opacity: 0.4;
+  transition: transform 0.07s ease, opacity 0.15s ease;
 }
 .t-boost svg { width: 24px; height: 24px; fill: #fff; }
 .t-boost.ready { opacity: 1; animation: boostReady 1.2s ease-in-out infinite; }
 .t-boost.firing { opacity: 1; background: radial-gradient(circle at 35% 30%, #fdba74, #f97316 70%); box-shadow: 0 0 22px rgba(249, 115, 22, 0.9); animation: none; }
+.t-boost.pressed { transform: scale(0.92); }
 @keyframes boostReady {
-  0%, 100% { box-shadow: 0 6px 16px rgba(2, 132, 199, 0.55); }
+  0%, 100% { box-shadow: 0 6px 16px rgba(2, 132, 199, 0.5); }
   50% { box-shadow: 0 0 22px rgba(103, 232, 249, 0.95); }
 }
 
-.pedal {
-  position: relative;
-  border-radius: 14px 14px 18px 18px;
+/* Throttle: one vertical control, top = GAS, bottom = BRAKE (equal halves) */
+.throttle {
+  width: 74px;
+  height: 164px;
+  border-radius: 37px;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  background: rgba(2, 6, 23, 0.7);
+}
+.throttle-half {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  padding-bottom: 9px;
-  font-size: 0.66rem;
-  /* grip ridges */
-  background-image:
-    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0 3px, transparent 3px 11px),
-    var(--pedal-bg);
-  background-size: 70% calc(100% - 34px), 100% 100%;
-  background-position: center 12px, center;
-  background-repeat: no-repeat;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 8px 0 var(--pedal-edge), 0 14px 22px rgba(0, 0, 0, 0.45);
+  gap: 2px;
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  transition: filter 0.07s ease, box-shadow 0.07s ease;
 }
-.pedal span { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
-.pedal-brake {
-  grid-column: 1;
-  grid-row: 2;
-  height: 80px;
-  --pedal-bg: linear-gradient(180deg, #f87171, #b91c1c);
-  --pedal-edge: #7f1d1d;
-}
-.pedal-gas {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  height: 140px;
-  --pedal-bg: linear-gradient(180deg, #34d399, #047857);
-  --pedal-edge: #064e3b;
-}
-.pedal.pressed,
-.t-boost.pressed { transform: translateY(5px) scale(0.97); filter: brightness(1.18); }
-.pedal.pressed { box-shadow: 0 3px 0 var(--pedal-edge), 0 6px 14px rgba(0, 0, 0, 0.4), 0 0 18px rgba(255, 255, 255, 0.35); }
+.throttle-half svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.throttle-gas { background: linear-gradient(180deg, rgba(52, 211, 153, 0.85), rgba(4, 120, 87, 0.85)); border-bottom: 1.5px solid rgba(0, 0, 0, 0.35); }
+.throttle-brake { background: linear-gradient(180deg, rgba(185, 28, 28, 0.85), rgba(248, 113, 113, 0.85)); }
+.throttle-half.pressed { filter: brightness(1.3) saturate(1.2); box-shadow: inset 0 0 18px rgba(255, 255, 255, 0.55); }
+.throttle-gas.pressed svg { transform: translateY(-2px); }
+.throttle-brake.pressed svg { transform: translateY(2px); }
 
 /* Landscape phones: short screen -> spread the rail sideways, speedo bottom-center */
 @media (orientation: landscape) and (max-height: 520px) {
   body.is-touch .speedo { top: auto; bottom: calc(10px + env(safe-area-inset-bottom)); right: 50%; transform: translateX(50%); width: 84px; height: 84px; }
-  body.is-touch .hud-meters { top: calc(44px + env(safe-area-inset-top)); height: 108px; width: 64px; }
-  body.is-touch .minimap-wrap { top: calc(44px + env(safe-area-inset-top)); right: calc(80px + env(safe-area-inset-right)); width: 72px; height: 72px; }
+  body.is-touch .hud-meters { top: calc(44px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); height: 104px; }
+  body.is-touch .minimap-wrap { top: calc(44px + env(safe-area-inset-top)); right: calc(62px + env(safe-area-inset-right)); width: 72px; height: 72px; }
   body.is-touch .race-toast { bottom: auto; top: 12px; }
   body.is-touch .proximity-bar,
   body.is-touch .spectator-banner,
   body.is-touch .grace-banner,
   body.is-touch .victory-banner { bottom: calc(104px + env(safe-area-inset-bottom)); }
-  .steer-pad { width: 188px; height: 80px; }
+  .throttle { height: 150px; }
 }
 
 /* Overlays & Toasts */
@@ -1103,3 +1092,51 @@ body.is-touch .hud-pos-rank { font-size: 1.2rem; }
 .install-steps { margin: 10px 0 18px 20px; color: #cbd5e1; font-size: 0.92rem; line-height: 1.6; }
 .install-steps strong { color: #fff; }
 .install-glyph { display: inline-block; padding: 0 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); }
+
+/* ---------- Landscape prompt (phones in portrait) ---------- */
+.rotate-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
+.rotate-btn svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rotate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(3, 6, 18, 0.78);
+  backdrop-filter: blur(6px);
+}
+.rotate-card {
+  width: 100%;
+  max-width: 320px;
+  text-align: center;
+  padding: 26px 22px 18px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.95), rgba(5, 8, 20, 0.96));
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.rotate-card h2 { font-size: 1.35rem; }
+.rotate-card p { color: #cbd5e1; font-size: 0.9rem; line-height: 1.45; margin-bottom: 6px; }
+.rotate-card .btn-primary { width: 100%; }
+.rotate-skip { margin-top: 2px; }
+.rotate-phone {
+  width: 46px;
+  height: 78px;
+  margin: 4px 0 10px;
+  border: 3px solid #e2e8f0;
+  border-radius: 10px;
+  position: relative;
+  animation: rotatePhone 2.4s ease-in-out infinite;
+}
+.rotate-phone span { position: absolute; left: 50%; bottom: 5px; width: 10px; height: 3px; margin-left: -5px; border-radius: 2px; background: #e2e8f0; }
+@keyframes rotatePhone {
+  0%, 20% { transform: rotate(0deg); }
+  45%, 75% { transform: rotate(-90deg); border-color: #38bdf8; }
+  100% { transform: rotate(0deg); }
+}
