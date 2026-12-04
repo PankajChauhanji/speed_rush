@@ -20,12 +20,13 @@ window.RaceHUD = (function () {
   const standingsList = document.getElementById("hud-standings-list");
 
   const speedEl = document.getElementById("hud-speed");
+  const speedArc = document.getElementById("hud-speed-arc");
+  const SPEEDO_MAX_KMH = 300;
   const draftBadge = document.getElementById("hud-draft-badge");
   const speedLines = document.getElementById("speed-lines-overlay");
   const minimapCanvas = document.getElementById("minimap-canvas");
   const minimapCtx = minimapCanvas ? minimapCanvas.getContext("2d") : null;
   const proximityBar = document.getElementById("proximity-bar");
-  const reactionLayer = document.getElementById("floating-reactions");
 
   const toastEl = document.getElementById("race-toast");
   const graceBanner = document.getElementById("grace-banner");
@@ -35,6 +36,35 @@ window.RaceHUD = (function () {
   let toastTimer = null;
   let graceTimer = null;
   let lastStandingsMs = 0;
+  let lastMinimapMs = 0;
+  let lastStandingsSig = "";
+  let lastProxSig = "";
+
+  // The HUD runs every frame; touching the DOM only when a value really
+  // changes avoids style recalcs/layout on every frame.
+  const cache = new Map();
+  function setText(el, val) {
+    if (!el) return;
+    const key = el.id || el;
+    if (cache.get(key) === val) return;
+    cache.set(key, val);
+    el.textContent = val;
+  }
+  function setWidth(el, pct) {
+    if (!el) return;
+    const key = (el.id || "") + ":w";
+    const v = Math.round(pct * 2) / 2; // half-percent steps are invisible
+    if (cache.get(key) === v) return;
+    cache.set(key, v);
+    el.style.width = v + "%";
+  }
+  function setClass(el, cls, on) {
+    if (!el) return;
+    const key = (el.id || "") + ":" + cls;
+    if (cache.get(key) === on) return;
+    cache.set(key, on);
+    el.classList.toggle(cls, on);
+  }
 
   function formatGap(metersBehind) {
     if (metersBehind <= 1) return "0 m";
@@ -108,82 +138,73 @@ window.RaceHUD = (function () {
 
   function updateProximityArrows(state, racers) {
     if (!proximityBar || !racers) return;
-    proximityBar.innerHTML = "";
+    const close = [];
     racers.forEach(function (r) {
       if (r.isLocal) return;
       const behind = state.z - r.z;
-      if (behind > 1.5 && behind < 28) {
-        const chip = document.createElement("div");
-        chip.className = "prox-arrow";
-        chip.style.borderColor = r.color;
-        chip.textContent = "▼ " + (r.name || "Racer").slice(0, 10) + " · " + Math.round(behind) + "m behind";
-        proximityBar.appendChild(chip);
-      }
+      if (behind > 1.5 && behind < 28) close.push({ r: r, m: Math.round(behind) });
     });
-  }
-
-  function spawnFloatingReaction(name, color, symbol) {
-    if (!reactionLayer) return;
-    const el = document.createElement("div");
-    el.className = "float-emote";
-    el.style.left = (22 + Math.random() * 56) + "%";
-    el.innerHTML =
-      '<span class="fe-sym">' + symbol + '</span>' +
-      '<span class="fe-name" style="color:' + color + '">' + name.slice(0, 12) + "</span>";
-    reactionLayer.appendChild(el);
-    setTimeout(function () {
-      if (el.parentNode) el.parentNode.removeChild(el);
-    }, 1900);
+    const sig = close.map(function (c) { return c.r.user_id + c.m; }).join("|");
+    if (sig === lastProxSig) return;
+    lastProxSig = sig;
+    proximityBar.textContent = "";
+    close.forEach(function (c) {
+      const chip = document.createElement("div");
+      chip.className = "prox-arrow";
+      chip.style.borderColor = c.r.color;
+      chip.textContent = "▼ " + (c.r.name || "Racer").slice(0, 10) + " · " + c.m + "m behind";
+      proximityBar.appendChild(chip);
+    });
   }
 
   function update(state, trackLength, racers, trackCurve) {
     const pct = Math.max(0, Math.min(100, Math.round(state.fuel)));
-    fuelPct.textContent = pct + "%";
-    fuelBar.style.width = pct + "%";
-    fuelBar.classList.remove("amber", "low");
-    if (pct <= 25) {
-      fuelBar.classList.add("low");
-      fuelTile.classList.add("low-pulse");
-      lowFuelBadge.classList.remove("hidden");
-      lowFuelBadge.textContent = pct === 0 ? "EMPTY — LIMP SPEED!" : "LOW FUEL!";
-    } else if (pct <= 50) {
-      fuelBar.classList.add("amber");
-      fuelTile.classList.remove("low-pulse");
-      lowFuelBadge.classList.add("hidden");
-    } else {
-      fuelTile.classList.remove("low-pulse");
-      lowFuelBadge.classList.add("hidden");
+    setText(fuelPct, pct + "%");
+    setWidth(fuelBar, pct);
+    const low = pct <= 25;
+    setClass(fuelBar, "low", low);
+    setClass(fuelBar, "amber", !low && pct <= 50);
+    setClass(fuelTile, "low-pulse", low);
+    setClass(lowFuelBadge, "hidden", !low);
+    if (low) setText(lowFuelBadge, pct === 0 ? "EMPTY" : "LOW");
+
+    for (let i = 0; i < boostSlots.length; i++) {
+      const on = i < state.boostCharges;
+      if (boostSlots[i]._on !== on) {
+        boostSlots[i]._on = on;
+        boostSlots[i].classList.toggle("filled", on);
+      }
     }
-
-    boostSlots.forEach(function (el, idx) {
-      el.classList.toggle("filled", idx < state.boostCharges);
-    });
     const isBoosting = state.boostTimer > 0;
-    boostTile.classList.toggle("boosting", isBoosting);
-    boostStatus.textContent = isBoosting
-      ? "BOOST!"
-      : state.boostCharges > 0
-      ? "PRESS SPACE"
-      : "COLLECT ⚡";
-    const boostPct = isBoosting
-      ? Math.max(0, Math.min(100, (state.boostTimer / state.boostDuration) * 100))
-      : 0;
-    boostActiveBar.style.width = boostPct + "%";
+    setClass(boostTile, "boosting", isBoosting);
+    setText(boostStatus, isBoosting ? "BOOST!" : state.boostCharges > 0 ? "SPACE" : "—");
+    setWidth(
+      boostActiveBar,
+      isBoosting ? Math.max(0, Math.min(100, (state.boostTimer / state.boostDuration) * 100)) : 0
+    );
 
-    speedEl.textContent = Math.round(Math.max(0, state.speed) * 5);
-    if (draftBadge) draftBadge.classList.toggle("hidden", !state.drafting);
-    if (speedLines) speedLines.classList.toggle("active", isBoosting || state.drafting);
+    const kmh = Math.round(Math.max(0, state.speed) * 5);
+    setText(speedEl, String(kmh));
+    if (speedArc) {
+      const offset = Math.round((100 - Math.min(1, kmh / SPEEDO_MAX_KMH) * 100) * 2) / 2;
+      if (cache.get("arc") !== offset) {
+        cache.set("arc", offset);
+        speedArc.setAttribute("stroke-dashoffset", String(offset));
+      }
+    }
+    setClass(draftBadge, "hidden", !state.drafting);
+    setClass(speedLines, "active", isBoosting || state.drafting);
 
     const coveredKm = Math.min(trackLength, Math.max(0, state.z)) / 1000;
-    const totalKm = trackLength / 1000;
-    if (distKmEl) {
-      distKmEl.textContent = coveredKm.toFixed(2) + " / " + totalKm.toFixed(1) + " km";
-    }
-
-    drawMiniMap(state, trackCurve, racers);
+    setText(distKmEl, coveredKm.toFixed(2) + " / " + (trackLength / 1000).toFixed(1) + " km");
 
     const now = performance.now();
-    if (racers && racers.length > 0 && now - lastStandingsMs > 120) {
+    if (now - lastMinimapMs >= 33) {
+      lastMinimapMs = now;
+      drawMiniMap(state, trackCurve, racers);
+    }
+
+    if (racers && racers.length > 0 && now - lastStandingsMs > 150) {
       lastStandingsMs = now;
       updateProximityArrows(state, racers);
 
@@ -194,13 +215,20 @@ window.RaceHUD = (function () {
       const myRank = sorted.findIndex(function (r) {
         return r.isLocal;
       });
-      rankEl.textContent = myRank >= 0 ? String(myRank + 1) : "-";
-      totalEl.textContent = String(sorted.length);
+      setText(rankEl, myRank >= 0 ? String(myRank + 1) : "-");
+      setText(totalEl, String(sorted.length));
+      setWidth(progressFill, Math.max(0, Math.min(100, (state.z / trackLength) * 100)));
 
-      const myProg = Math.max(0, Math.min(100, (state.z / trackLength) * 100));
-      progressFill.style.width = myProg + "%";
+      // Rebuild the dots/standings only when what they show has changed.
+      const sig = sorted
+        .map(function (r) {
+          return r.user_id + ":" + Math.round((r.z / trackLength) * 200) + ":" + Math.round(Math.max(0, leaderZ - r.z));
+        })
+        .join("|");
+      if (sig === lastStandingsSig) return;
+      lastStandingsSig = sig;
 
-      progressDots.innerHTML = "";
+      progressDots.textContent = "";
       sorted.forEach(function (r) {
         const dot = document.createElement("span");
         dot.className = "progress-dot";
@@ -214,7 +242,7 @@ window.RaceHUD = (function () {
       });
 
       if (standingsList) {
-        standingsList.innerHTML = "";
+        const frag = document.createDocumentFragment();
         sorted.forEach(function (r, idx) {
           const row = document.createElement("div");
           row.className = "standing-chip" + (r.isLocal ? " is-you" : "");
@@ -222,7 +250,7 @@ window.RaceHUD = (function () {
 
           const posSpan = document.createElement("span");
           posSpan.className = "st-pos";
-          posSpan.textContent = idx === 0 ? "👑 1" : "#" + (idx + 1);
+          posSpan.textContent = String(idx + 1);
 
           const dot = document.createElement("span");
           dot.className = "st-dot";
@@ -234,17 +262,26 @@ window.RaceHUD = (function () {
 
           const gapSpan = document.createElement("span");
           gapSpan.className = "st-gap" + (idx === 0 ? " leader" : gapM <= 30 ? " close" : "");
-          gapSpan.textContent =
-            idx === 0 ? "LEADER" : (gapM <= 30 ? "🔥 " : "") + formatGap(gapM);
+          gapSpan.textContent = idx === 0 ? "LEAD" : formatGap(gapM);
 
           row.appendChild(posSpan);
           row.appendChild(dot);
           row.appendChild(nameSpan);
           row.appendChild(gapSpan);
-          standingsList.appendChild(row);
+          frag.appendChild(row);
         });
+        standingsList.textContent = "";
+        standingsList.appendChild(frag);
       }
     }
+  }
+
+  /* Forget cached DOM values (new race: elements may have been reset). */
+  function resetCache() {
+    cache.clear();
+    lastStandingsSig = "";
+    lastProxSig = "";
+    boostSlots.forEach(function (el) { el._on = undefined; });
   }
 
   function showToast(msg, durationMs) {
@@ -290,7 +327,7 @@ window.RaceHUD = (function () {
   return {
     update,
     showToast,
-    spawnFloatingReaction,
+    resetCache,
     startGraceCountdown,
     clearGraceCountdown,
     showVictoryBanner,
