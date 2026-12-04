@@ -1,0 +1,17 @@
+# Render Blueprint — deploy with: New > Blueprint, point at this repo.
+services:
+  - type: web
+    name: toyrush-3d
+    runtime: python
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    # Single worker is mandatory: room state lives in memory in one process.
+    startCommand: "gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:$PORT app:app"
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
