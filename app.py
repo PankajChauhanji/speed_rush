@@ -1,5 +1,5 @@
 """
-ToyRush 3D — Application Entrypoint.
+Speed Rush — Application Entrypoint.
 """
 import eventlet
 eventlet.monkey_patch()
@@ -18,7 +18,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-7s %(name)s  %(message)s",
 )
-log = logging.getLogger("toyrush_3d")
+log = logging.getLogger("speed_rush")
 
 
 def create_app() -> Flask:
@@ -85,5 +85,5 @@ def healthz():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
-    log.info("starting ToyRush 3D server on http://localhost:%d", port)
+    log.info("starting Speed Rush server on http://localhost:%d", port)
     socketio.run(app, host="0.0.0.0", port=port, debug=debug)
