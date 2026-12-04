@@ -10,7 +10,7 @@ import logging
 import os
 import re
 
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, redirect, render_template, request, send_from_directory, url_for
 from flask_socketio import SocketIO
 
 from config import Config
@@ -100,7 +100,7 @@ def _maybe_gzip(response):
 def _cache_headers(response):
     if request.endpoint == "static" and request.args.get("v"):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif request.endpoint != "static":
+    elif request.endpoint not in ("static", "favicon", "manifest"):
         # Pages and API answers always come fresh: no stale room page / state.
         response.headers["Cache-Control"] = "no-store, max-age=0"
     return _maybe_gzip(response)
@@ -183,6 +183,27 @@ def room_page(code: str):
         default_time_theme=Config.DEFAULT_TIME_THEME,
         max_boost_charges=Config.MAX_BOOST_CHARGES,
         allowed_emojis=Config.ALLOWED_EMOJIS,
+    )
+
+
+# ---- Install-to-home-screen (PWA) ----
+# The service worker must be served from "/" so its scope covers the whole site.
+@app.route("/sw.js")
+def service_worker():
+    resp = send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript", max_age=0)
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@app.route("/manifest.json")
+def manifest():
+    return send_from_directory(app.static_folder, "manifest.json", mimetype="application/manifest+json", max_age=3600)
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(
+        os.path.join(app.static_folder, "icons"), "icon-192.png", mimetype="image/png", max_age=86400
     )
 
 
