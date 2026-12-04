@@ -1,105 +1,85 @@
 """
 Real-time race socket handlers for Speed Rush.
-Includes hot-path car_state relay, player_emote (horn/reactions), and race_finish.
+
+car_state is NOT relayed one packet at a time (that is N x N emits per tick).
+Each report is validated and stored on the player; the race ticker in
+sockets/director.py sends one batched ``cars`` packet per room per tick.
 """
 import logging
+import time
 
 from flask import request
 
 from config import Config
 from game.manager import room_manager
-from .common import broadcast_room
+from .common import broadcast_room, end_race, locked
 from . import director
 
 log = logging.getLogger("speed_rush.race")
 
 
 def register(socketio) -> None:
-    @socketio.on("car_state")
-    def handle_car_state(data):
+    def handle_car_state(sid, data=None):
+        """Hot path: ~20 events/s per racer.
+
+        Registered on the raw python-socketio server, NOT via @socketio.on:
+        Flask-SocketIO wraps every event in a Flask request context and decodes
+        the session cookie, which this handler never needs.
+        """
         if not isinstance(data, dict):
             return
-        lookup = room_manager.lookup_sid(request.sid)
-        if not lookup:
-            return
-        code, user_id = lookup
-        room = room_manager.get_room(code)
-        if not room or room.state != "RACING":
-            return
+        with room_manager.lock:
+            room, player = room_manager.resolve(sid)
+            if player:
+                room.accept_car_state(player.user_id, data, time.time())
 
-        player = room.get_player(user_id)
-        if not player or player.spectator:
-            return
-
-        z_val = data.get("z")
-        if isinstance(z_val, (int, float)):
-            player.last_z = float(z_val)
-
-        relay = {
-            "u": user_id,
-            "s": player.grid_slot,
-            "x": data.get("x", 0),
-            "z": data.get("z", 0),
-            "v": data.get("v", 0),
-            "y": data.get("y", 0),
-            "b": 1 if data.get("b") else 0,
-            "k": 1 if data.get("k") else 0,
-        }
-        socketio.emit("car_state", relay, to=code, include_self=False)
+    socketio.server.on("car_state", handle_car_state, namespace="/")
 
     @socketio.on("player_emote")
-    def handle_player_emote(data):
-        """Relay car horn or whitelisted quick emoji reaction to the room."""
+    @locked
+    def handle_player_emote(data=None):
+        """Relay a car horn or whitelisted quick reaction to the room."""
         if not isinstance(data, dict):
             return
-        lookup = room_manager.lookup_sid(request.sid)
-        if not lookup:
-            return
-        code, user_id = lookup
-        room = room_manager.get_room(code)
-        if not room:
-            return
-        player = room.get_player(user_id)
+        room, player = room_manager.resolve(request.sid)
         if not player:
+            return
+        now = time.time()
+        if now - player.last_emote_at < Config.EMOTE_MIN_GAP:
             return
 
         kind = (data.get("kind") or "").strip()
         val = (data.get("val") or "").strip()
         if kind == "horn":
             val = "📯"
-        elif kind == "emoji" and val in Config.ALLOWED_EMOJIS:
-            pass
-        else:
+        elif not (kind == "emoji" and val in Config.ALLOWED_EMOJIS):
             return
-
+        player.last_emote_at = now
         socketio.emit(
             "player_emote",
-            {"u": user_id, "name": player.name, "color": player.car_color, "kind": kind, "val": val},
-            to=code,
+            {"u": player.user_id, "name": player.name, "color": player.car_color, "kind": kind, "val": val},
+            to=room.code,
         )
 
     @socketio.on("race_finish")
+    @locked
     def handle_race_finish(data=None):
-        data = data or {}
-        lookup = room_manager.lookup_sid(request.sid)
-        if not lookup:
-            return
-        code, user_id = lookup
-        room = room_manager.get_room(code)
-        if not room or room.state != "RACING":
+        data = data if isinstance(data, dict) else {}
+        room, player = room_manager.resolve(request.sid)
+        if not player or room.state != "RACING":
             return
 
-        finish_info = room.record_finish(user_id, stats=data.get("stats"))
+        finish_info = room.record_finish(player.user_id, stats=data.get("stats"))
         if not finish_info:
             return
 
-        socketio.emit("player_finished", finish_info, to=code)
+        socketio.emit("player_finished", finish_info, to=room.code)
+        broadcast_room(socketio, room)
 
-        if room.all_connected_racers_finished():
-            results = room.finish_race()
-            socketio.emit("race_ended", {"results": results}, to=code)
-            broadcast_room(socketio, room)
+        outcome = room.race_outcome()
+        if outcome:
+            end_race(socketio, room, outcome)
         elif not room.finish_grace_started:
             room.finish_grace_started = True
-            socketio.emit("finish_grace_started", {"seconds": Config.FINISH_GRACE_SEC}, to=code)
-            director.start_finish_grace(socketio, code, room.race_gen)
+            socketio.emit("finish_grace_started", {"seconds": Config.FINISH_GRACE_SEC}, to=room.code)
+            director.start_finish_grace(socketio, room.code, room.race_gen)
