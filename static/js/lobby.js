@@ -285,26 +285,117 @@
     });
   }
 
-  // Mobile Touch Controls binding
+  // ---- Mobile touch controls ----
+  // Each control tracks its own touch identifiers, so several thumbs work at
+  // once and a finger can slide across the steering pad without lifting.
+  function haptic(ms) {
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(ms);
+      } catch (e) {
+        /* not allowed */
+      }
+    }
+  }
+
+  function setTouch(key, on) {
+    if (physics) physics.setTouchKey(key, on);
+  }
+
+  function bindHoldControl(el, key) {
+    const ids = new Set();
+    function sync() {
+      const on = ids.size > 0;
+      if (el.classList.contains("pressed") !== on) el.classList.toggle("pressed", on);
+      setTouch(key, on);
+    }
+    el.addEventListener("touchstart", function (e) {
+      e.preventDefault();
+      const wasEmpty = ids.size === 0;
+      for (let i = 0; i < e.changedTouches.length; i++) ids.add(e.changedTouches[i].identifier);
+      if (wasEmpty) haptic(key === "boost" ? 25 : 8);
+      sync();
+    }, { passive: false });
+    function release(e) {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) ids.delete(e.changedTouches[i].identifier);
+      sync();
+    }
+    el.addEventListener("touchend", release, { passive: false });
+    el.addEventListener("touchcancel", release, { passive: false });
+    return function reset() {
+      ids.clear();
+      el.classList.remove("pressed");
+    };
+  }
+
+  function bindSteerPad(pad) {
+    const halves = {};
+    pad.querySelectorAll(".steer-half").forEach(function (h) {
+      halves[h.dataset.side] = h;
+    });
+    const sides = new Map(); // touch id -> "left" | "right"
+    let shown = { left: false, right: false };
+    function sync() {
+      let left = false;
+      let right = false;
+      sides.forEach(function (side) {
+        if (side === "left") left = true;
+        else right = true;
+      });
+      if (left !== shown.left || right !== shown.right) {
+        if ((left && !shown.left) || (right && !shown.right)) haptic(6);
+        shown = { left: left, right: right };
+        halves.left.classList.toggle("active", left);
+        halves.right.classList.toggle("active", right);
+      }
+      setTouch("left", left && !right);
+      setTouch("right", right && !left);
+    }
+    function sideOf(touch) {
+      const r = pad.getBoundingClientRect();
+      return touch.clientX < r.left + r.width / 2 ? "left" : "right";
+    }
+    function track(e) {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        sides.set(t.identifier, sideOf(t));
+      }
+      sync();
+    }
+    function release(e) {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) sides.delete(e.changedTouches[i].identifier);
+      sync();
+    }
+    pad.addEventListener("touchstart", track, { passive: false });
+    pad.addEventListener("touchmove", track, { passive: false });
+    pad.addEventListener("touchend", release, { passive: false });
+    pad.addEventListener("touchcancel", release, { passive: false });
+    return function reset() {
+      sides.clear();
+      shown = { left: false, right: false };
+      halves.left.classList.remove("active");
+      halves.right.classList.remove("active");
+    };
+  }
+
+  const touchResets = [];
   if (touchControls) {
     const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
     if (isTouch) {
       touchControls.classList.remove("hidden");
       document.body.classList.add("is-touch");
     }
+    const pad = document.getElementById("steer-pad");
+    if (pad) touchResets.push(bindSteerPad(pad));
     touchControls.querySelectorAll("[data-touch-key]").forEach(function (btn) {
-      const key = btn.dataset.touchKey;
-      const down = function (e) {
-        e.preventDefault();
-        if (physics) physics.setTouchKey(key, true);
-      };
-      const up = function (e) {
-        e.preventDefault();
-        if (physics) physics.setTouchKey(key, false);
-      };
-      btn.addEventListener("touchstart", down, { passive: false });
-      btn.addEventListener("touchend", up, { passive: false });
-      btn.addEventListener("touchcancel", up, { passive: false });
+      touchResets.push(bindHoldControl(btn, btn.dataset.touchKey));
+    });
+    // Long-press on the race view must never open the browser's menu.
+    raceStage.addEventListener("contextmenu", function (e) {
+      e.preventDefault();
     });
   }
 
@@ -579,6 +670,9 @@
     activeRaceGen = payload.race_gen;
     resultsShownGen = null;
     RaceHUD.resetCache();
+    touchResets.forEach(function (reset) {
+      reset();
+    });
     if (showroom) showroom.pause();
     finishOverlay.classList.add("hidden");
     lobbyView.classList.add("hidden");
