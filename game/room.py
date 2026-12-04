@@ -1,6 +1,16 @@
 """
 Room state machine for Speed Rush.
+
+States: LOBBY -> COUNTDOWN -> RACING -> FINISHED -> (LOBBY | COUNTDOWN)
+
+Identity rules that keep a room consistent:
+  * A player is keyed by user_id (one per browser tab, see static/js/identity.js).
+  * Each player has exactly one live socket (``sid``). A newer socket for the
+    same user_id takes the seat over; the old one is told and detached.
+  * Only the player's *current* sid can mark them disconnected, so a late
+    disconnect from an old socket never knocks a reconnected player offline.
 """
+import math
 import random
 import time
 
@@ -9,10 +19,27 @@ from .player import Player
 from .track import generate_track_items
 
 
+RACE_STATES = ("COUNTDOWN", "RACING")
+
+
+def _safe_num(val, lo, hi, cast):
+    """Client-reported number -> clamped value; junk becomes ``lo``."""
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return cast(lo)
+    if not math.isfinite(num):
+        return cast(lo)
+    return cast(min(hi, max(lo, num)))
+
+
 class Room:
-    def __init__(self, code: str, host_id: str):
+    def __init__(self, code: str, host_id: str, now: float | None = None):
+        now = now if now is not None else time.time()
         self.code: str = code
+        # The creator is reserved as host until they arrive (see add_or_reattach_player).
         self.host_id: str = host_id
+        self.created_at: float = now
         self.players: dict[str, Player] = {}
         self.state: str = "LOBBY"
 
@@ -26,7 +53,15 @@ class Room:
         self.race_start_ts: float | None = None
         self.finish_order: list[str] = []
         self.finish_grace_started: bool = False
-        self.empty_since: float | None = None
+        self.last_results: list[dict] | None = None
+        # Nobody has entered yet: counts as empty from birth so an abandoned
+        # create is reaped (game/manager.py).
+        self.empty_since: float | None = now
+        self.ever_joined: bool = False
+        self.host_arrived: bool = False
+        # Bumped on every room_update broadcast; clients compare it in the
+        # heartbeat to detect a missed update.
+        self.version: int = 0
 
     # ---------- player roster ----------
     def get_player(self, user_id: str) -> Player | None:
@@ -45,24 +80,41 @@ class Room:
                 return hex_color
         return Config.CAR_COLOR_HEXES[len(self.players) % len(Config.CAR_COLOR_HEXES)]
 
-    def add_or_reattach_player(self, user_id: str, name: str, sid: str) -> tuple[Player | None, str | None]:
-        clean_name = (name or "").strip()[: Config.NAME_MAX_LEN]
+    def _next_grid_slot(self) -> int:
+        used = {p.grid_slot for p in self.players.values()}
+        slot = 0
+        while slot in used:
+            slot += 1
+        return slot
+
+    def add_or_reattach_player(
+        self, user_id: str, name: str, sid: str, now: float | None = None
+    ) -> tuple[Player | None, str | None, str | None]:
+        """Seat a player or reattach their existing seat to a new socket.
+
+        Returns (player, error, replaced_sid). ``replaced_sid`` is the previous
+        live socket of the same user_id (another tab / stale socket) which the
+        caller must detach.
+        """
+        now = now if now is not None else time.time()
+        clean_name = " ".join((name or "").split())[: Config.NAME_MAX_LEN]
         if not clean_name:
-            return None, "Please enter a name."
+            return None, "Please enter a name.", None
 
         existing = self.players.get(user_id)
         if existing is not None:
+            replaced = existing.sid if existing.sid and existing.sid != sid else None
             existing.sid = sid
             existing.name = clean_name
             existing.connected = True
             existing.disconnected_at = None
             self.empty_since = None
-            return existing, None
+            self.ever_joined = True
+            return existing, None, replaced
 
         if len(self.players) >= Config.MAX_PLAYERS:
-            return None, f"Room is full (max {Config.MAX_PLAYERS} players)."
+            return None, f"Room is full (max {Config.MAX_PLAYERS} players).", None
 
-        is_late_joiner = self.state in ("COUNTDOWN", "RACING")
         player = Player(
             user_id=user_id,
             name=clean_name,
@@ -70,32 +122,53 @@ class Room:
             car_color=self._pick_default_color(),
             car_model=Config.DEFAULT_CAR_MODEL,
             car_decal=Config.DEFAULT_CAR_DECAL,
-            grid_slot=len(self.players),
+            grid_slot=self._next_grid_slot(),
             connected=True,
-            spectator=is_late_joiner,
+            # Late joiners watch the current race and line up for the next one.
+            spectator=self.state in RACE_STATES,
         )
         self.players[user_id] = player
         self.empty_since = None
+        self.ever_joined = True
 
-        if self.host_id not in self.players:
-            self.host_id = user_id
+        if user_id == self.host_id:
+            self.host_arrived = True
+        elif self.host_id not in self.players:
+            # The creator keeps the crown reserved for a short while after
+            # creating the room (their page may still be loading); after that,
+            # or once they have been and gone, the first one in takes it.
+            reserved = (
+                not self.host_arrived
+                and now - self.created_at < Config.UNJOINED_ROOM_TTL
+            )
+            if not reserved:
+                self.host_id = user_id
+                self.host_arrived = True
+        return player, None, None
 
-        return player, None
-
-    def mark_disconnected(self, user_id: str, now: float | None = None) -> None:
+    def mark_disconnected(self, user_id: str, sid: str | None = None, now: float | None = None) -> bool:
+        """Mark a player offline. With ``sid``, only if it is still their live socket."""
         player = self.players.get(user_id)
         if not player:
-            return
+            return False
+        if sid is not None and player.sid != sid:
+            return False
         now = now if now is not None else time.time()
         player.connected = False
         player.disconnected_at = now
+        player.sid = None
+        player.net_dirty = False
         if not self.has_connected():
             self.empty_since = now
+        return True
 
-    def remove_player(self, user_id: str) -> None:
-        self.players.pop(user_id, None)
+    def remove_player(self, user_id: str, now: float | None = None) -> Player | None:
+        player = self.players.pop(user_id, None)
         if not self.has_connected() and self.empty_since is None:
-            self.empty_since = time.time()
+            self.empty_since = now if now is not None else time.time()
+        if player is not None and user_id == self.host_id:
+            self.reassign_host()
+        return player
 
     def reassign_host(self) -> str | None:
         for uid, p in self.players.items():
@@ -105,6 +178,38 @@ class Room:
         for uid in self.players:
             self.host_id = uid
             return uid
+        return None
+
+    def forfeit(self, user_id: str) -> bool:
+        """A racer quits the current race but stays in the room to watch."""
+        if self.state not in RACE_STATES:
+            return False
+        player = self.players.get(user_id)
+        if not player or player.spectator or player.finished:
+            return False
+        player.spectator = True
+        player.net_state = None
+        player.net_dirty = False
+        return True
+
+    def race_outcome(self) -> str | None:
+        """What a roster change means for a race in progress.
+
+        "lobby"  - countdown/race has no racers left: go back to lobby.
+        "finish" - every remaining racer has finished: end the race now.
+        None     - keep going.
+        """
+        if self.state not in RACE_STATES:
+            return None
+        # A racer who dropped is still in the race until the sweeper removes
+        # them after DISCONNECT_GRACE, so a refresh never cancels a race.
+        racers = [p for p in self.players.values() if not p.spectator]
+        if not racers:
+            if self.state == "RACING" and self.finish_order:
+                return "finish"
+            return "lobby"
+        if self.state == "RACING" and all(p.finished for p in racers):
+            return "finish"
         return None
 
     # ---------- lobby customization & settings ----------
@@ -155,6 +260,11 @@ class Room:
         self.track_items = generate_track_items(self.track_length, self.track_seed)
 
         active_players = [p for p in self.players.values() if p.connected]
+        for p in self.players.values():
+            if not p.connected:
+                # Offline at the start: not on the grid, never a DNF row.
+                p.reset_for_race(grid_slot=p.grid_slot, spectator=True)
+        self.last_results = None
         per_row = 3
         row_spacing = 9.5
         grid = []
@@ -221,10 +331,10 @@ class Room:
         player.last_z = float(self.track_length)
         if isinstance(stats, dict):
             player.stats = {
-                "boosts": int(stats.get("boosts", 0) or 0),
-                "fuel": int(stats.get("fuel", 0) or 0),
-                "bumps": int(stats.get("bumps", 0) or 0),
-                "draft_sec": round(float(stats.get("draft_sec", 0.0) or 0.0), 1),
+                "boosts": _safe_num(stats.get("boosts"), 0, 99, int),
+                "fuel": _safe_num(stats.get("fuel"), 0, 999, int),
+                "bumps": _safe_num(stats.get("bumps"), 0, 9999, int),
+                "draft_sec": round(_safe_num(stats.get("draft_sec"), 0.0, 3600.0, float), 1),
             }
         self.finish_order.append(user_id)
 
@@ -276,12 +386,12 @@ class Room:
 
         results = []
         seen = set()
-        for place, uid in enumerate(self.finish_order, start=1):
+        for uid in self.finish_order:
             p = self.players.get(uid)
             if p:
                 seen.add(uid)
                 results.append({
-                    "place": place,
+                    "place": len(results) + 1,
                     "user_id": p.user_id,
                     "name": p.name,
                     "car_color": p.car_color,
@@ -306,6 +416,12 @@ class Room:
                 "awards": [],
             })
 
+        # Per-race data is no longer needed once results exist.
+        self.track_items = []
+        for p in self.players.values():
+            p.net_state = None
+            p.net_dirty = False
+        self.last_results = results
         return results
 
     def reset_to_lobby(self) -> None:
@@ -314,11 +430,104 @@ class Room:
         self.race_start_ts = None
         self.finish_order = []
         self.finish_grace_started = False
+        self.track_items = []
+        self.track_seed = 0
+        self.last_results = None
         for idx, p in enumerate(self.players.values()):
             p.reset_for_race(grid_slot=idx, spectator=False)
 
+    def race_max_sec(self) -> float:
+        km = self.track_length / 1000.0
+        return Config.RACE_MAX_BASE_SEC + km * Config.RACE_MAX_SEC_PER_KM
+
+    # ---------- netcode ----------
+    def accept_car_state(self, user_id: str, data: dict, now: float) -> bool:
+        """Validate and store a racer's reported state. Returns False if dropped."""
+        if self.state != "RACING":
+            return False
+        player = self.players.get(user_id)
+        if not player or player.spectator or not player.connected:
+            return False
+        if now - player.last_state_at < Config.CAR_STATE_MIN_GAP:
+            return False
+
+        def num(key, lo, hi):
+            val = data.get(key, 0)
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                return None
+            val = float(val)
+            if not math.isfinite(val):
+                return None
+            return min(hi, max(lo, val))
+
+        edge = Config.ROAD_HALF_WIDTH + 3.0
+        x = num("x", -edge, edge)
+        z = num("z", -60.0, self.track_length + 400.0)
+        v = num("v", -20.0, Config.BOOST_MAX_SPEED * 1.5)
+        y = num("y", -math.pi, math.pi)
+        if None in (x, z, v, y):
+            return False
+
+        player.last_state_at = now
+        if not player.finished:
+            player.last_z = z
+        player.net_state = (
+            round(x, 2), round(z, 2), round(v, 1), round(y, 3),
+            1 if data.get("b") else 0, 1 if data.get("k") else 0,
+        )
+        player.net_dirty = True
+        return True
+
+    def take_net_batch(self) -> list[list]:
+        """Pop every racer state reported since the last tick.
+
+        Rows are keyed by grid slot (a small int every client already knows
+        from the race grid) instead of the 34-char user_id: ~40% less traffic
+        on the hottest packet in the game.
+        """
+        batch = []
+        for p in self.players.values():
+            if p.net_dirty and p.net_state is not None:
+                batch.append([p.grid_slot, *p.net_state])
+                p.net_dirty = False
+        return batch
+
+    def active_race_payload(self) -> dict | None:
+        """Everything a (re)joining client needs to rebuild the race in progress."""
+        if self.state not in RACE_STATES:
+            return None
+        return {
+            "race_gen": self.race_gen,
+            "state": self.state,
+            "countdown_sec": Config.COUNTDOWN_SEC,
+            "track_preset": self.track_preset,
+            "track_length": self.track_length,
+            "track_seed": self.track_seed,
+            "time_theme": self.time_theme,
+            "items": self.track_items,
+            "physics": Config.physics_payload(),
+            "elapsed_ms": int((time.time() - self.race_start_ts) * 1000) if self.race_start_ts else 0,
+            "grid": [
+                {
+                    "slot": p.grid_slot,
+                    "user_id": p.user_id,
+                    "name": p.name,
+                    "car_color": p.car_color,
+                    "car_model": p.car_model,
+                    "car_decal": p.car_decal,
+                    "x": p.net_state[0] if p.net_state else 0.0,
+                    "z": p.last_z,
+                    "finished": p.finished,
+                }
+                for p in self.players.values()
+                if not p.spectator
+            ],
+        }
+
     def public_state(self) -> dict:
         return {
+            "v": self.version,
+            "race_gen": self.race_gen,
             "code": self.code,
             "host_id": self.host_id,
             "state": self.state,
