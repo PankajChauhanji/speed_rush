@@ -81,6 +81,11 @@ class RaceFlowTest(unittest.TestCase):
         for slot in bot_slots:
             self.assertIn(slot, last, f"bot in slot {slot} never appeared in a cars packet")
             self.assertGreater(last[slot] - first[slot], 20.0, f"bot in slot {slot} did not drive away")
+        # Every packet carries the server race time; steady ~30 Hz cadence.
+        ts = [p["t"] for p in cars]
+        self.assertTrue(all(b > a for a, b in zip(ts, ts[1:])), "server time must increase")
+        gaps = sorted(b - a for a, b in zip(ts, ts[1:]))
+        self.assertTrue(25 <= gaps[len(gaps) // 2] <= 45, f"median tick gap {gaps[len(gaps) // 2]} ms")
         # Bots in different lanes / positions, not stacked on one spot.
         xs = {round(r[1], 1) for r in cars[-1]["c"]}
         self.assertGreater(len(xs), 1)
