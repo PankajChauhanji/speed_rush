@@ -184,8 +184,10 @@ Static JS/CSS URLs carry a content hash (`?v=…`) and are cached long-term; HTM
 Because all room state lives in memory inside a single Python process (identical to `draw_hunt`), **you must run exactly one Gunicorn worker**:
 
 ```bash
-gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:$PORT app:app
+gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:$PORT wsgi:app
 ```
+
+> **Use `wsgi:app`, not `app:app`.** Render adds `--preload` through `GUNICORN_CMD_ARGS`. With `app:app` the game is then loaded (and eventlet-patched) in the gunicorn *master*: the race ticker never runs in the worker, so races start but no car moves, rooms are never swept, and the master crashes on signals (`do not call blocking functions from the mainloop`). `wsgi.py` imports nothing, so the game always loads inside the worker. `/healthz` shows `ticker_age_s` (should stay under 1 s) and the `pid` it runs in.
 
 > **Important:** Keep `gunicorn==23.0.0` pinned in `requirements.txt` (Gunicorn 26+ removed the bundled `eventlet` worker) and keep `-w 1` so friends joining the same room code always land in the same in-memory process.
 
