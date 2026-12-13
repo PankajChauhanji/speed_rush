@@ -12,9 +12,41 @@ import random
 
 from config import Config
 
-# Neutral colors for parked obstacle vehicles so they never confuse with
-# vibrant player toy cars.
-OBSTACLE_COLORS = ["#94a3b8", "#cbd5e1", "#64748b", "#d6d3d1"]
+# Everyday traffic colours (muted, so they never look like a player's car).
+OBSTACLE_COLORS = ["#e5e7eb", "#9ca3af", "#4b5563", "#1f2937", "#7f1d1d", "#1e3a5f", "#d6d3d1", "#365314"]
+
+# Traffic drives forward in its lane at 40-80 km/h (displayed km/h = m/s x 5).
+TRAFFIC_MIN_SPEED = 8.0
+TRAFFIC_MAX_SPEED = 16.0
+TRAFFIC_GAP = 10.0  # metres kept behind a slower vehicle in the same lane
+
+
+def traffic_positions(obstacles: list[dict], t: float) -> dict[int, tuple[float, float]]:
+    """Where every traffic vehicle is at race time t: {id: (z, speed)}.
+
+    Pure function of the race's items and time, mirrored exactly in
+    static/js/traffic.js, so the server (bots) and every player agree on
+    where each vehicle is. A vehicle that catches a slower one in its lane
+    queues TRAFFIC_GAP behind it and takes its speed.
+    """
+    t = max(0.0, t)
+    lanes: dict[float, list[dict]] = {}
+    for o in obstacles:
+        lanes.setdefault(o["x"], []).append(o)
+    out: dict[int, tuple[float, float]] = {}
+    for lane in lanes.values():
+        lane.sort(key=lambda o: o["z"], reverse=True)  # front first
+        prev_z = None
+        prev_v = None
+        for o in lane:
+            v = o.get("v", 0.0)
+            z = o["z"] + v * t
+            if prev_z is not None and z > prev_z - TRAFFIC_GAP:
+                z = prev_z - TRAFFIC_GAP
+                v = min(v, prev_v)
+            out[o["id"]] = (z, v)
+            prev_z, prev_v = z, v
+    return out
 
 
 def generate_track_items(track_length: int, seed: int) -> list[dict]:
@@ -81,7 +113,8 @@ def generate_track_items(track_length: int, seed: int) -> list[dict]:
                     "x": lane_x,
                     "z": round(z + rng.uniform(-6.0, 6.0), 1),
                     "color": rng.choice(OBSTACLE_COLORS),
-                    "kind": "van" if rng.random() < 0.4 else "sedan",
+                    "kind": rng.choice(["sedan", "sedan", "sedan", "van", "truck"]),
+                    "v": round(rng.uniform(TRAFFIC_MIN_SPEED, TRAFFIC_MAX_SPEED), 2),
                 })
                 next_id += 1
         z += rng.uniform(185.0, 245.0)

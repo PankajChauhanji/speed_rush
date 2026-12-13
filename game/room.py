@@ -17,7 +17,7 @@ import time
 from config import Config
 from . import bots as botlib
 from .player import Player
-from .track import generate_track_items
+from .track import generate_track_items, traffic_positions
 
 
 RACE_STATES = ("COUNTDOWN", "RACING")
@@ -114,12 +114,19 @@ class Room:
             return []
         live_humans = [p for p in self.players.values() if not p.is_bot and not p.spectator and not p.finished]
         lead = max((p.last_z for p in live_humans), default=None)
+        # Moving traffic: where each vehicle is right now (same formula as clients)
+        elapsed = time.time() - (self.race_start_ts or time.time())
+        pos = traffic_positions(self._bot_obstacles, elapsed)
+        traffic = sorted(
+            ({"id": o["id"], "x": o["x"], "z": pos[o["id"]][0], "v": pos[o["id"]][1]} for o in self._bot_obstacles),
+            key=lambda o: o["z"],
+        )
         finished = []
         for uid, drv in self.bot_drivers.items():
             p = self.players.get(uid)
             if p is None:
                 continue
-            drv.step(dt, 0.0, self._bot_obstacles, self._bot_pickups, lead, self.track_length)
+            drv.step(dt, 0.0, traffic, self._bot_pickups, lead, self.track_length)
             if not p.finished:
                 p.last_z = drv.z
             p.net_state = drv.net_state()
