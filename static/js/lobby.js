@@ -13,6 +13,35 @@
 (function () {
   "use strict";
 
+  // Every script this page needs, by the global it defines. A file that failed
+  // to load (or was never uploaded to the server) must show up as a clear
+  // notice, not as a race where nothing moves.
+  const REQUIRED = {
+    THREE: "js/vendor/three.min.js", io: "js/vendor/socket.io.min.js", Identity: "js/identity.js",
+    GameSocket: "js/socket.js", RaceAudio: "js/audio.js", CarModels: "js/car_models.js",
+    LobbyShowroom: "js/showroom3d.js", TrackCurve: "js/track_curve.js", RaceHUD: "js/hud.js",
+    RacePhysics: "js/physics.js", StaticBatch: "js/static_batch.js", SceneryKit: "js/scenery_kit.js",
+    Traffic: "js/traffic.js", RaceScene3D: "js/scene3d.js", NetSync: "js/net_sync.js",
+  };
+  const missingFiles = Object.keys(REQUIRED).filter(function (g) { return !window[g]; }).map(function (g) { return REQUIRED[g]; });
+  if (missingFiles.length) {
+    const msg = "Some game files did not load: " + missingFiles.join(", ") + ". Refresh the page; if this stays, the server is missing these files.";
+    console.error("[speed-rush] " + msg);
+    const bar = document.createElement("div");
+    bar.setAttribute("role", "alert");
+    bar.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:10px 14px;background:#b91c1c;color:#fff;font:600 14px/1.4 system-ui,sans-serif;text-align:center";
+    bar.textContent = "⚠️ " + msg;
+    document.body.appendChild(bar);
+  }
+
+  // Errors inside the per-frame loop are reported once, not 60 times a second.
+  const reportedErrors = {};
+  function reportOnce(key, err) {
+    if (reportedErrors[key]) return;
+    reportedErrors[key] = true;
+    console.error("[speed-rush] " + key + " failed:", err);
+  }
+
   const ROOM_CODE = window.ROOM_BOOT.code;
   const userId = Identity.getUserId();
 
@@ -1281,6 +1310,16 @@
   // Race clock for moving traffic: performance.now() at GO (null before GO).
   let raceClockStart = null;
   let activeObstacles = [];
+  // Traffic is decoration + hazards: if it ever fails, the race must go on.
+  function moveTraffic(t) {
+    if (!activeObstacles.length || !window.Traffic) return;
+    try {
+      Traffic.update(activeObstacles, t);
+    } catch (e) {
+      reportOnce("traffic", e);
+    }
+  }
+
   function startRace(payload, alreadyRacing) {
     const loc = payload.location || "usa";
     if (window.SceneryKit && !SceneryKit.get(loc)) {
@@ -1321,7 +1360,7 @@
     activeObstacles = (payload.items || []).filter(function (it) { return it.type === "obstacle"; });
     // Joined mid-race: traffic is already elapsed_ms into its drive.
     raceClockStart = alreadyRacing ? performance.now() - (payload.elapsed_ms || 0) : null;
-    Traffic.update(activeObstacles, alreadyRacing ? (payload.elapsed_ms || 0) / 1000 : 0);
+    moveTraffic(alreadyRacing ? (payload.elapsed_ms || 0) / 1000 : 0);
     activePhysicsCfg = payload.physics;
     activeTrackCurve = TrackCurve.create(payload.track_seed, activeTrackLength);
 
@@ -1467,9 +1506,7 @@
     }
 
     // Move traffic to where it is at this moment of the race (same on every screen)
-    if (activeObstacles.length) {
-      Traffic.update(activeObstacles, raceClockStart === null ? 0 : (nowMs - raceClockStart) / 1000);
-    }
+    moveTraffic(raceClockStart === null ? 0 : (nowMs - raceClockStart) / 1000);
 
     if (physics && !isSpectator) {
       physics.setTilt(Tilt.active() ? Tilt.value() : null);
