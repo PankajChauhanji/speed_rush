@@ -187,6 +187,15 @@ class Config:
     OBSTACLE_SIDESWIPE_MULT = 0.90   # clipped a corner: small loss
     OBSTACLE_GRAZE_MULT = 0.98       # brushed past the side: almost nothing
     OBSTACLE_GRACE_SEC = 0.70
+    # Hit box and tiers (|dx| = sideways offset between car and vehicle centres).
+    # Shared by players (static/js/physics.js) and bots (game/bots.py).
+    OBSTACLE_HIT_DX = 2.2            # closer than this sideways ...
+    OBSTACLE_HIT_DZ = 3.9            # ... and this along the road = contact
+    OBSTACLE_FULL_DX = 1.0           # below: full nose-on hit
+    OBSTACLE_GRAZE_DX = 1.6          # at/above: graze; in between: side clip
+    OBSTACLE_RECHIT_SEC = 1.0        # the same vehicle can't hit you again sooner
+    PICKUP_DX = 2.0                  # fuel / boost can pickup box
+    PICKUP_DZ = 2.6
 
     # ---- Race Flow & Netcode ----
     COUNTDOWN_SEC = 3
@@ -222,6 +231,13 @@ class Config:
             "obstacle_rear_crash_mult": cls.OBSTACLE_REAR_CRASH_MULT,
             "obstacle_graze_mult": cls.OBSTACLE_GRAZE_MULT,
             "obstacle_grace_sec": cls.OBSTACLE_GRACE_SEC,
+            "obstacle_hit_dx": cls.OBSTACLE_HIT_DX,
+            "obstacle_hit_dz": cls.OBSTACLE_HIT_DZ,
+            "obstacle_full_dx": cls.OBSTACLE_FULL_DX,
+            "obstacle_graze_dx": cls.OBSTACLE_GRAZE_DX,
+            "obstacle_rechit_sec": cls.OBSTACLE_RECHIT_SEC,
+            "pickup_dx": cls.PICKUP_DX,
+            "pickup_dz": cls.PICKUP_DZ,
             "state_send_hz": cls.STATE_SEND_HZ,
             "post_finish_wait_sec": cls.POST_FINISH_WAIT_SEC,
         }
