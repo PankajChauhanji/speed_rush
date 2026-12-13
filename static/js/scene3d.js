@@ -717,7 +717,13 @@ window.RaceScene3D = (function () {
     });
 
     // Moving road traffic (positions updated by Traffic.update each frame)
-    const traffic = Traffic.createRenderer(scene, curve, items.filter(function (it) { return it.type === "obstacle"; }));
+    // Optional layer: a failure here must never stop the race from running.
+    let traffic = null;
+    try {
+      if (window.Traffic) traffic = Traffic.createRenderer(scene, curve, items.filter(function (it) { return it.type === "obstacle"; }));
+    } catch (e) {
+      console.error("[speed-rush] traffic renderer failed:", e);
+    }
 
     // Pickups only move their "spinner" and get rescaled when collected: every
     // other part (including the spinner's children) has a fixed LOCAL matrix.
@@ -731,18 +737,26 @@ window.RaceScene3D = (function () {
     });
 
     // Merge + freeze all static scenery (thousands of meshes -> a few hundred batches).
-    const batchT0 = performance.now();
-    const batchStats = StaticBatch.batch(staticRoot, {
-      cell: 220,
-      live: [groundMat].concat(hazardMats),
-    });
-    StaticBatch.freeze(staticRoot);
-    batchStats.ms = Math.round(performance.now() - batchT0);
-    horizon.orb.userData.noBatch = true;
-    StaticBatch.batch(horizon.group, { live: [horizon.cloudMat, horizon.orbMat] });
-    horizon.group.children.forEach(function (c) {
-      if (c !== horizon.orb) StaticBatch.freeze(c);
-    });
+    // Purely an optimisation: without it (or if it fails) the scene still races.
+    let batchStats = null;
+    if (window.StaticBatch) {
+      try {
+        const batchT0 = performance.now();
+        batchStats = StaticBatch.batch(staticRoot, {
+          cell: 220,
+          live: [groundMat].concat(hazardMats),
+        });
+        StaticBatch.freeze(staticRoot);
+        batchStats.ms = Math.round(performance.now() - batchT0);
+        horizon.orb.userData.noBatch = true;
+        StaticBatch.batch(horizon.group, { live: [horizon.cloudMat, horizon.orbMat] });
+        horizon.group.children.forEach(function (c) {
+          if (c !== horizon.orb) StaticBatch.freeze(c);
+        });
+      } catch (e) {
+        console.error("[speed-rush] static batching failed:", e);
+      }
+    }
 
     // Racer cars (each player's garage build) + painted starting grid boxes
     const carMeshes = new Map();
@@ -1000,7 +1014,7 @@ window.RaceScene3D = (function () {
           hazardMats[i].color.setHex(hazHex);
         }
       }
-      traffic.render();
+      if (traffic) traffic.render();
       particles.update(dt);
       if (locationRuntime && locationRuntime.update) locationRuntime.update(dt, camera);
       renderer.render(scene, camera);
