@@ -3,7 +3,7 @@ RoomManager: in-memory registry of every live Speed Rush room.
 
 One shared instance (`room_manager`) holds every room for this process, which
 is why production must run a single worker
-(`gunicorn --worker-class eventlet -w 1 app:app`).
+(`gunicorn --worker-class eventlet -w 1 wsgi:app`).
 
 Memory hygiene (512 MB instance):
   * rooms nobody ever entered are deleted after UNJOINED_ROOM_TTL;
@@ -13,6 +13,7 @@ Memory hygiene (512 MB instance):
   * the number of rooms is capped at MAX_ROOMS.
 Nothing is persisted: a restart starts from a clean slate.
 """
+import os
 import random
 import threading
 import time
@@ -25,6 +26,42 @@ class RoomFullError(Exception):
     """Raised when the server is at MAX_ROOMS."""
 
 
+class _ProcessLocalRLock:
+    """An RLock created on first use in the process that uses it.
+
+    Under ``gunicorn --preload`` this module is imported in the master before
+    the worker forks and eventlet-patches itself. A lock made at import time
+    would be an unpatched OS lock that every greenlet of the worker "owns"
+    (no mutual exclusion at all). Creating it lazily - and again after a
+    fork - always yields the right (green) lock for the serving process.
+    """
+
+    __slots__ = ("_lock", "_pid")
+
+    def __init__(self):
+        self._lock = None
+        self._pid = None
+
+    def _get(self):
+        pid = os.getpid()
+        if self._lock is None or self._pid != pid:
+            self._lock = threading.RLock()  # looked up now: the patched one in a worker
+            self._pid = pid
+        return self._lock
+
+    def acquire(self, *args, **kwargs):
+        return self._get().acquire(*args, **kwargs)
+
+    def release(self):
+        return self._get().release()
+
+    def __enter__(self):
+        return self._get().__enter__()
+
+    def __exit__(self, *exc):
+        return self._get().__exit__(*exc)
+
+
 class RoomManager:
     def __init__(self):
         self.rooms: dict[str, Room] = {}
@@ -35,7 +72,7 @@ class RoomManager:
         # Eventlet greenlets are cooperative, but an emit can yield mid-handler.
         # Every handler and background task mutates state under this lock so a
         # join, leave and sweep can never interleave half-way.
-        self.lock = threading.RLock()
+        self.lock = _ProcessLocalRLock()
 
     # ---------- rooms ----------
     def _generate_code(self, now: float) -> str:
