@@ -1469,7 +1469,8 @@
   function raceLoop(nowMs) {
     rafId = requestAnimationFrame(raceLoop);
     const workStart = performance.now();
-    const dt = Math.min((nowMs - lastFrameMs) / 1000, 0.05);
+    frameGapMs = nowMs - lastFrameMs;
+    const dt = Math.min(frameGapMs / 1000, 0.05);
     lastFrameMs = nowMs;
 
     if (!scene3d) return;
@@ -1506,7 +1507,10 @@
     }
 
     // Move traffic to where it is at this moment of the race (same on every screen)
-    moveTraffic(raceClockStart === null ? 0 : (nowMs - raceClockStart) / 1000);
+    // Traffic runs on the server's race clock once car packets arrive (the
+    // clock the bots see), else on the local clock started at GO.
+    const serverMs = netSync ? netSync.raceMs(nowMs) : null;
+    moveTraffic(serverMs !== null ? Math.max(0, serverMs) / 1000 : raceClockStart === null ? 0 : (nowMs - raceClockStart) / 1000);
 
     if (physics && !isSpectator) {
       physics.setTilt(Tilt.active() ? Tilt.value() : null);
@@ -1561,19 +1565,44 @@
     }
 
     scene3d.render(dt);
-    workMs += performance.now() - workStart;
+    const frameWork = performance.now() - workStart;
+    workMs += frameWork;
+    if (frameWork > worstWorkMs) worstWorkMs = frameWork;
+    if (frameGapMs > worstGapMs) worstGapMs = frameGapMs;
     fpsFrames++;
     if (nowMs - fpsSince >= 1000) {
       window.__sr.fps = Math.round((fpsFrames * 1000) / (nowMs - fpsSince));
       window.__sr.frameMs = Math.round((workMs / fpsFrames) * 100) / 100;
+      window.__sr.worstFrameMs = Math.round(worstGapMs);
+      window.__sr.worstWorkMs = Math.round(worstWorkMs * 10) / 10;
+      window.__sr.netGapMs = netSync ? Math.round(netSync.takeMaxGap()) : 0;
+      if (perfBox) {
+        perfBox.textContent = window.__sr.fps + " fps · worst frame " + window.__sr.worstFrameMs +
+          " ms · JS " + window.__sr.frameMs + "/" + window.__sr.worstWorkMs + " ms · net gap " + window.__sr.netGapMs + " ms · buffer " + (netSync ? Math.round(netSync.bufferMs()) : 0) + " ms";
+      }
       workMs = 0;
+      worstWorkMs = 0;
+      worstGapMs = 0;
       fpsFrames = 0;
       fpsSince = nowMs;
     }
   }
   let fpsFrames = 0;
   let workMs = 0;
+  let worstWorkMs = 0;
+  let worstGapMs = 0;
+  let frameGapMs = 0;
   let fpsSince = performance.now();
+  // ?perf=1 shows a small live overlay: fps, worst frame gap (a hitch shows
+  // up here), JS work per frame (avg/worst) and the biggest gap between car
+  // packets (network jitter). Off by default.
+  const perfBox = /[?&]perf=1\b/.test(location.search) ? (function () {
+    const el = document.createElement("div");
+    el.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:9999;padding:4px 8px;border-radius:6px;" +
+      "background:rgba(0,0,0,.6);color:#a7f3d0;font:12px/1.3 ui-monospace,monospace;pointer-events:none";
+    document.body.appendChild(el);
+    return el;
+  })() : null;
 
   function formatTime(ms) {
     if (ms == null) return "DNF";
