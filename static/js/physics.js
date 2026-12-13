@@ -41,7 +41,10 @@ window.RacePhysics = (function () {
     };
 
     const collectedIds = new Set();
-    const bumpedIds = new Set();
+    // id -> time until which that vehicle can't hit us again (traffic moves, so
+    // the same vehicle can be met again later in the race)
+    const bumpedUntil = new Map();
+    const everBumped = new Set();
     const nearIds = new Set();
     // Car-to-car contact cooldown + last relative position per remote car
     const carContactUntil = new Map();
@@ -310,8 +313,8 @@ window.RacePhysics = (function () {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const dz = item.z - state.z;
-        if (dz < -7) continue;
-        if (dz > 9) break;
+        // Traffic moves, so the list is not sorted by distance: skip, don't stop.
+        if (dz < -7 || dz > 9) continue;
 
         const dx = Math.abs(item.x - state.x);
         if (item.type === "fuel") {
@@ -337,13 +340,14 @@ window.RacePhysics = (function () {
           }
         } else if (item.type === "obstacle") {
           // Near miss: slipped past it within a car's width, at speed, without touching
-          if (!nearIds.has(item.id) && !bumpedIds.has(item.id) && dz < -0.5 && dz > -3 &&
+          if (!nearIds.has(item.id) && !everBumped.has(item.id) && dz < -0.5 && dz > -3 &&
               dx >= 2.2 && dx < 3.3 && state.speed > 24) {
             nearIds.add(item.id);
             nearMiss("Near miss!");
           }
-          if (state.bumpGrace <= 0 && !bumpedIds.has(item.id) && dx < 2.2 && Math.abs(dz) < 3.9) {
-            bumpedIds.add(item.id);
+          if (state.bumpGrace <= 0 && (bumpedUntil.get(item.id) || 0) <= clock && dx < 2.2 && Math.abs(dz) < 3.9) {
+            bumpedUntil.set(item.id, clock + 1.0);
+            everBumped.add(item.id);
             state.bumpGrace = cfg.obstacle_grace_sec;
             state.stats.bumps += 1;
 
@@ -352,12 +356,16 @@ window.RacePhysics = (function () {
             const isDirectRearCrash = dx < 1.0 && dz > -1.0;
             const isGraze = dx >= 1.6;
             if (isDirectRearCrash) {
-              state.speed = Math.max(1.5, state.speed * (cfg.obstacle_rear_crash_mult || 0.08));
+              // Down to the vehicle's own speed (moving traffic), or a near
+              // standstill if it is parked.
+              state.speed = Math.max(1.5, state.speed * (cfg.obstacle_rear_crash_mult || 0.08), (item.v || 0) * 0.9);
               state.boostTimer = 0; // crash cancels active boost
               const pushDir = state.x >= item.x ? 1 : -1;
               state.x = Math.max(-edgeLimit, Math.min(edgeLimit, state.x + pushDir * 1.6));
               if (callbacks.onBump) callbacks.onBump(state.x, state.z, true, "full");
-              if (callbacks.onToast) callbacks.onToast("💥 Direct Crash! Restarting speed…", 1300);
+              if (callbacks.onToast) {
+                callbacks.onToast((item.v || 0) > 1 ? "💥 Rear-ended traffic!" : "💥 Direct Crash! Restarting speed…", 1200);
+              }
             } else if (isGraze) {
               state.speed *= cfg.obstacle_graze_mult || 0.98;
               const pushDir = state.x >= item.x ? 1 : -1;

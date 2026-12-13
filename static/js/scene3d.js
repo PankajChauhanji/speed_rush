@@ -291,91 +291,6 @@ window.RaceScene3D = (function () {
     return g;
   }
 
-  function createStandingVehicle(colorHex, kind, hazardList, shadowMat) {
-    const g = new THREE.Group();
-    const isTruck = kind === "van";
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: isTruck ? 0xf1f5f9 : (colorHex || 0x94a3b8),
-      roughness: 0.48,
-      metalness: 0.12,
-    });
-    const cabMat = new THREE.MeshStandardMaterial({
-      color: isTruck ? 0x475569 : (colorHex || 0x64748b),
-      roughness: 0.4,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.5 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 6.2), shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.04;
-    g.add(shadow);
-
-    if (isTruck) {
-      const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.25, 3.85), bodyMat);
-      cargo.position.set(0, 1.62, -0.65);
-      g.add(cargo);
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.55, 1.65), cabMat);
-      cab.position.set(0, 1.25, 1.95);
-      g.add(cab);
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.72, 0.12), glassMat);
-      windshield.position.set(0, 1.52, 2.76);
-      g.add(windshield);
-      const rearStripe = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.34, 0.08), stripeMat);
-      rearStripe.position.set(0, 1.15, -2.59);
-      g.add(rearStripe);
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.28, 0.24), trimMat);
-      bumper.position.set(0, 0.42, -2.58);
-      g.add(bumper);
-    } else {
-      const lower = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.96, 4.9), bodyMat);
-      lower.position.set(0, 0.90, 0);
-      g.add(lower);
-      const upper = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.86, 2.95), bodyMat);
-      upper.position.set(0, 1.75, -0.25);
-      g.add(upper);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.56, 2.65), glassMat);
-      glass.position.set(0, 1.72, -0.22);
-      g.add(glass);
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.46, 0.26, 0.25), trimMat);
-      bumper.position.set(0, 0.44, -2.48);
-      g.add(bumper);
-      const rearStripe = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 0.08), stripeMat);
-      rearStripe.position.set(0, 0.85, -2.47);
-      g.add(rearStripe);
-    }
-
-    const rearZ = isTruck ? -2.60 : -2.48;
-    // Every standing vehicle blinks in sync, so they all share ONE material
-    // (one colour update per frame, and the lights batch together).
-    let hazardMat = hazardList && hazardList[0];
-    if (!hazardMat) {
-      hazardMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-      if (hazardList) hazardList.push(hazardMat);
-    }
-    [-0.86, 0.86].forEach(function (hx) {
-      const hz = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.1), hazardMat);
-      hz.position.set(hx, 0.72, rearZ);
-      g.add(hz);
-    });
-
-    const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.38, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    [
-      [-1.22, 0.48, 1.55],
-      [1.22, 0.48, 1.55],
-      [-1.22, 0.48, -1.55],
-      [1.22, 0.48, -1.55],
-    ].forEach(function (pos) {
-      const w = new THREE.Mesh(wheelGeo, trimMat);
-      w.position.set(pos[0], pos[1], pos[2]);
-      g.add(w);
-    });
-
-    return g;
-  }
-
   function createGantry(sPos, text, bannerColor, checkTex, curve) {
     const g = new THREE.Group();
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
@@ -779,12 +694,7 @@ window.RaceScene3D = (function () {
     staticRoot.add(createGantry(3.2, "START", "#16a34a", checkTex, curve));
     staticRoot.add(createGantry(trackLength, "FINISH", "#dc2626", checkTex, curve));
 
-    // Road items: Fuel cans, Speed boosters, Big Standing Vehicles
-    const obsShadowMat = new THREE.MeshBasicMaterial({
-      map: CarModels.makeShadowTexture(),
-      transparent: true,
-      depthWrite: false,
-    });
+    // Road items: fuel cans and speed boosters (traffic is drawn by Traffic)
     const pickupMeshes = new Map();
     const animatedPickups = [];
     const hazardMats = [];
@@ -798,20 +708,16 @@ window.RaceScene3D = (function () {
         mesh = createSpeedBooster();
         pickupMeshes.set(item.id, mesh);
         animatedPickups.push(mesh);
-      } else if (item.type === "obstacle") {
-        mesh = createStandingVehicle(item.color, item.kind, hazardMats, obsShadowMat);
       }
       if (mesh) {
         const wp = curve.toWorld(item.x, item.z, 0);
         mesh.position.set(wp.x, wp.y, wp.z);
-        if (item.type === "obstacle") {
-          mesh.rotation.y = wp.heading;
-          staticRoot.add(mesh); // parked hazards never move
-        } else {
-          scene.add(mesh); // pickups spin and shrink when collected
-        }
+        scene.add(mesh); // pickups spin and shrink when collected
       }
     });
+
+    // Moving road traffic (positions updated by Traffic.update each frame)
+    const traffic = Traffic.createRenderer(scene, curve, items.filter(function (it) { return it.type === "obstacle"; }));
 
     // Pickups only move their "spinner" and get rescaled when collected: every
     // other part (including the spinner's children) has a fixed LOCAL matrix.
@@ -989,9 +895,11 @@ window.RaceScene3D = (function () {
       const carW = curve.toWorld(localX, sPos, 0);
       const targetHeading = carW.heading + (localYaw || 0) * 0.28;
 
+      let snap = false;
       if (!camInitialized) {
         camHeading = targetHeading;
         camInitialized = true;
+        snap = true; // first frame / after a jump: no sweep across the map
       } else {
         let diff = targetHeading - camHeading;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1014,7 +922,7 @@ window.RaceScene3D = (function () {
         shakeIntensity = Math.max(0, shakeIntensity - dt * 2.1);
       }
 
-      const posLerp = Math.min(1, dt * 14);
+      const posLerp = snap ? 1 : Math.min(1, dt * 14);
       camera.position.x += (desiredX - camera.position.x) * posLerp + sx;
       camera.position.y += (desiredY - camera.position.y) * posLerp + sy;
       camera.position.z += (desiredZ - camera.position.z) * posLerp;
@@ -1092,6 +1000,7 @@ window.RaceScene3D = (function () {
           hazardMats[i].color.setHex(hazHex);
         }
       }
+      traffic.render();
       particles.update(dt);
       if (locationRuntime && locationRuntime.update) locationRuntime.update(dt, camera);
       renderer.render(scene, camera);
@@ -1142,6 +1051,9 @@ window.RaceScene3D = (function () {
       triggerShake,
       getRacerList,
       removeCar,
+      snapCamera: function () {
+        camInitialized = false;
+      },
       getStats: function () {
         let meshes = 0, lights = 0, staticMeshes = 0, invisible = 0;
         scene.traverse(function (o) {

@@ -127,8 +127,15 @@
     stats: function () { return scene3d ? scene3d.getStats() : null; },
     fps: 0,
     // Debug: jump the local car to a distance (metres) to inspect scenery.
-    teleport: function (z) { if (physics && physics.state) { physics.state.z = z; physics.state.x = 0; } },
+    teleport: function (z) {
+      if (physics && physics.state) {
+        physics.state.z = z;
+        physics.state.x = 0;
+        if (scene3d) scene3d.snapCamera();
+      }
+    },
     pos: function () { return physics ? { x: physics.state.x, z: physics.state.z, v: physics.state.speed } : null; },
+    traffic: function () { return activeObstacles.map(function (o) { return { id: o.id, x: o.x, z: +o.z.toFixed(1), kmh: Math.round(o.v * 5), kind: o.kind }; }); },
   };
 
   let showroom = LobbyShowroom.create(showroomMount);
@@ -1271,6 +1278,9 @@
   // The race needs its location's scenery module. It is normally preloaded
   // from the lobby; if not, wait for it (the 3-second countdown covers it).
   let pendingRace = null;
+  // Race clock for moving traffic: performance.now() at GO (null before GO).
+  let raceClockStart = null;
+  let activeObstacles = [];
   function startRace(payload, alreadyRacing) {
     const loc = payload.location || "usa";
     if (window.SceneryKit && !SceneryKit.get(loc)) {
@@ -1286,6 +1296,8 @@
           const p = pendingRace;
           pendingRace = null;
           showConn("");
+          // GO happened while loading: start the traffic clock from that moment
+          if (p.racing && p.goAt) p.payload.elapsed_ms = (p.payload.elapsed_ms || 0) + (performance.now() - p.goAt);
           launchRaceStage(p.payload, p.racing);
         });
       return;
@@ -1306,6 +1318,10 @@
     raceStage.classList.remove("hidden");
 
     activeTrackLength = payload.track_length;
+    activeObstacles = (payload.items || []).filter(function (it) { return it.type === "obstacle"; });
+    // Joined mid-race: traffic is already elapsed_ms into its drive.
+    raceClockStart = alreadyRacing ? performance.now() - (payload.elapsed_ms || 0) : null;
+    Traffic.update(activeObstacles, alreadyRacing ? (payload.elapsed_ms || 0) / 1000 : 0);
     activePhysicsCfg = payload.physics;
     activeTrackCurve = TrackCurve.create(payload.track_seed, activeTrackLength);
 
@@ -1448,6 +1464,11 @@
           }
         }
       });
+    }
+
+    // Move traffic to where it is at this moment of the race (same on every screen)
+    if (activeObstacles.length) {
+      Traffic.update(activeObstacles, raceClockStart === null ? 0 : (nowMs - raceClockStart) / 1000);
     }
 
     if (physics && !isSpectator) {
@@ -1699,6 +1720,7 @@
   socket.on("race_go", function (data) {
     if (pendingRace && data && data.race_gen === pendingRace.payload.race_gen) {
       pendingRace.racing = true; // still loading scenery: start unlocked
+      pendingRace.goAt = performance.now();
       return;
     }
     if (!scene3d || (data && data.race_gen !== activeRaceGen)) return;
@@ -1708,6 +1730,7 @@
       countdownInterval = null;
     }
     RaceAudio.playCountdown(true);
+    raceClockStart = performance.now(); // traffic starts driving at GO
     if (!isSpectator) RaceAudio.startEngine();
     if (Tilt.active()) Tilt.recenter(); // straight-ahead = how the phone is held at GO
     countdownText.textContent = "GO!";
