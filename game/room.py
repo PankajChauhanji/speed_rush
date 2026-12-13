@@ -15,6 +15,7 @@ import random
 import time
 
 from config import Config
+from . import bots as botlib
 from .player import Player
 from .track import generate_track_items
 
@@ -45,7 +46,7 @@ class Room:
 
         self.track_preset: str = Config.DEFAULT_TRACK_PRESET
         self.track_length: int = Config.TRACK_PRESETS[self.track_preset]["length"]
-        self.time_theme: str = Config.DEFAULT_TIME_THEME
+        self.location: str = Config.DEFAULT_LOCATION
         self.track_seed: int = 0
         self.track_items: list[dict] = []
 
@@ -62,13 +63,72 @@ class Room:
         # Bumped on every room_update broadcast; clients compare it in the
         # heartbeat to detect a missed update.
         self.version: int = 0
+        # Per-race AI drivers (user_id -> BotDriver) and cached item lists.
+        self.bot_drivers: dict = {}
+        self._bot_obstacles: list = []
+        self._bot_pickups: list = []
 
     # ---------- player roster ----------
     def get_player(self, user_id: str) -> Player | None:
         return self.players.get(user_id)
 
     def has_connected(self) -> bool:
-        return any(p.connected for p in self.players.values())
+        """Any HUMAN connected (bots never keep a room alive)."""
+        return any(p.connected and not p.is_bot for p in self.players.values())
+
+    def humans(self) -> list[Player]:
+        return [p for p in self.players.values() if not p.is_bot]
+
+    # ---------- computer opponents ----------
+    def add_bot(self, level: str) -> tuple[Player | None, str | None]:
+        if self.state not in ("LOBBY", "FINISHED"):
+            return None, "Add computer racers before the race starts."
+        if len(self.players) >= Config.MAX_PLAYERS:
+            return None, f"The grid is full ({Config.MAX_PLAYERS} cars)."
+        level = level if level in botlib.LEVELS else botlib.DEFAULT_LEVEL
+        rng = random.Random()
+        taken = {p.name for p in self.players.values()}
+        count = sum(1 for p in self.players.values() if p.is_bot)
+        name, model, style = botlib.pick_identity(taken, count, rng)
+        uid = "bot_" + "%08x" % rng.getrandbits(32)
+        full_style = Config.default_car_style()
+        full_style.update(style)
+        bot = Player(
+            user_id=uid, name=name, sid=None, car_color=self._pick_default_color(),
+            car_model=model, car_style=full_style, grid_slot=self._next_grid_slot(),
+            connected=True, is_bot=True, bot_level=level,
+        )
+        self.players[uid] = bot
+        return bot, None
+
+    def remove_bot(self, user_id: str) -> bool:
+        p = self.players.get(user_id)
+        if not p or not p.is_bot or self.state not in ("LOBBY", "FINISHED"):
+            return False
+        del self.players[user_id]
+        return True
+
+    def step_bots(self, dt: float) -> list[dict]:
+        """Drive every bot one tick. Returns finish infos for bots that crossed the line."""
+        if self.state != "RACING" or not self.bot_drivers:
+            return []
+        live_humans = [p for p in self.players.values() if not p.is_bot and not p.spectator and not p.finished]
+        lead = max((p.last_z for p in live_humans), default=None)
+        finished = []
+        for uid, drv in self.bot_drivers.items():
+            p = self.players.get(uid)
+            if p is None:
+                continue
+            drv.step(dt, 0.0, self._bot_obstacles, self._bot_pickups, lead, self.track_length)
+            if not p.finished:
+                p.last_z = drv.z
+            p.net_state = drv.net_state()
+            p.net_dirty = True
+            if drv.finished and not p.finished:
+                info = self.record_finish(uid, stats={})
+                if info:
+                    finished.append(info)
+        return finished
 
     def connected_racers(self) -> list[Player]:
         return [p for p in self.players.values() if p.connected and not p.spectator]
@@ -121,7 +181,6 @@ class Room:
             sid=sid,
             car_color=self._pick_default_color(),
             car_model=Config.DEFAULT_CAR_MODEL,
-            car_decal=Config.DEFAULT_CAR_DECAL,
             grid_slot=self._next_grid_slot(),
             connected=True,
             # Late joiners watch the current race and line up for the next one.
@@ -172,12 +231,13 @@ class Room:
 
     def reassign_host(self) -> str | None:
         for uid, p in self.players.items():
-            if p.connected:
+            if p.connected and not p.is_bot:
                 self.host_id = uid
                 return uid
-        for uid in self.players:
-            self.host_id = uid
-            return uid
+        for uid, p in self.players.items():
+            if not p.is_bot:
+                self.host_id = uid
+                return uid
         return None
 
     def forfeit(self, user_id: str) -> bool:
@@ -203,7 +263,8 @@ class Room:
             return None
         # A racer who dropped is still in the race until the sweeper removes
         # them after DISCONNECT_GRACE, so a refresh never cancels a race.
-        racers = [p for p in self.players.values() if not p.spectator]
+        # Only humans decide: a race never waits for (or ends because of) bots.
+        racers = [p for p in self.players.values() if not p.spectator and not p.is_bot]
         if not racers:
             if self.state == "RACING" and self.finish_order:
                 return "finish"
@@ -222,17 +283,20 @@ class Room:
         player.car_color = color
         return True
 
-    def set_car_style(self, user_id: str, model: str | None = None, decal: str | None = None) -> bool:
+    def set_car_style(self, user_id: str, model: str | None = None, **style) -> bool:
+        """Change the vehicle type and/or any modification. Unknown values are ignored."""
         player = self.players.get(user_id)
         if not player:
             return False
         changed = False
-        if model and model in Config.CAR_MODEL_IDS:
+        if model and model in Config.CAR_MODEL_IDS and model != player.car_model:
             player.car_model = model
             changed = True
-        if decal and decal in Config.CAR_DECAL_IDS:
-            player.car_decal = decal
-            changed = True
+        for key, value in style.items():
+            spec = Config.CAR_STYLE_FIELDS.get(key)
+            if spec and value in spec[0] and player.car_style.get(key) != value:
+                player.car_style[key] = value
+                changed = True
         return changed
 
     def set_track_preset(self, preset: str) -> bool:
@@ -242,10 +306,10 @@ class Room:
         self.track_length = Config.TRACK_PRESETS[preset]["length"]
         return True
 
-    def set_time_theme(self, theme: str) -> bool:
-        if theme not in Config.TIME_THEMES:
+    def set_location(self, location: str) -> bool:
+        if location not in Config.LOCATIONS or location == self.location:
             return False
-        self.time_theme = theme
+        self.location = location
         return True
 
     # ---------- race lifecycle ----------
@@ -259,7 +323,10 @@ class Room:
         self.track_seed = random.randint(1000, 999_999)
         self.track_items = generate_track_items(self.track_length, self.track_seed)
 
-        active_players = [p for p in self.players.values() if p.connected]
+        # Bots line up at the front: the humans have someone to chase.
+        active_players = sorted(
+            (p for p in self.players.values() if p.connected), key=lambda p: (not p.is_bot,)
+        )
         for p in self.players.values():
             if not p.connected:
                 # Offline at the start: not on the grid, never a DNF row.
@@ -282,10 +349,22 @@ class Room:
                 "name": player.name,
                 "car_color": player.car_color,
                 "car_model": player.car_model,
-                "car_decal": player.car_decal,
+                "car_style": dict(player.car_style),
+                "is_bot": player.is_bot,
                 "x": lane_x,
                 "z": start_z,
             })
+
+        # AI drivers for this race
+        self.bot_drivers = {}
+        for g in grid:
+            p = self.players[g["user_id"]]
+            if p.is_bot:
+                self.bot_drivers[p.user_id] = botlib.BotDriver(
+                    p.bot_level or botlib.DEFAULT_LEVEL, g["x"], g["z"], hash((self.track_seed, p.user_id)) & 0xFFFFFFFF
+                )
+        self._bot_obstacles = [i for i in self.track_items if i["type"] == "obstacle"]
+        self._bot_pickups = [i for i in self.track_items if i["type"] in ("fuel", "boost")]
 
         return {
             "race_gen": self.race_gen,
@@ -293,7 +372,7 @@ class Room:
             "track_preset": self.track_preset,
             "track_length": self.track_length,
             "track_seed": self.track_seed,
-            "time_theme": self.time_theme,
+            "location": self.location,
             "items": self.track_items,
             "physics": Config.physics_payload(),
             "grid": grid,
@@ -335,6 +414,7 @@ class Room:
                 "fuel": _safe_num(stats.get("fuel"), 0, 999, int),
                 "bumps": _safe_num(stats.get("bumps"), 0, 9999, int),
                 "draft_sec": round(_safe_num(stats.get("draft_sec"), 0.0, 3600.0, float), 1),
+                "near": _safe_num(stats.get("near"), 0, 999, int),
             }
         self.finish_order.append(user_id)
 
@@ -371,6 +451,11 @@ class Room:
         top_fuel = max(finished_racers, key=lambda p: p.stats.get("fuel", 0))
         if top_fuel.stats.get("fuel", 0) >= 2:
             awards[top_fuel.user_id].append("⛽ Fuel Hunter")
+
+        # Daredevil (most near misses / close overtakes, >= 3)
+        top_near = max(finished_racers, key=lambda p: p.stats.get("near", 0))
+        if top_near.stats.get("near", 0) >= 3:
+            awards[top_near.user_id].append("😮 Daredevil")
 
         # Draft Master (longest slipstream, >= 1.5s)
         top_draft = max(finished_racers, key=lambda p: p.stats.get("draft_sec", 0.0))
@@ -418,6 +503,9 @@ class Room:
 
         # Per-race data is no longer needed once results exist.
         self.track_items = []
+        self.bot_drivers = {}
+        self._bot_obstacles = []
+        self._bot_pickups = []
         for p in self.players.values():
             p.net_state = None
             p.net_dirty = False
@@ -433,6 +521,9 @@ class Room:
         self.track_items = []
         self.track_seed = 0
         self.last_results = None
+        self.bot_drivers = {}
+        self._bot_obstacles = []
+        self._bot_pickups = []
         for idx, p in enumerate(self.players.values()):
             p.reset_for_race(grid_slot=idx, spectator=False)
 
@@ -503,7 +594,7 @@ class Room:
             "track_preset": self.track_preset,
             "track_length": self.track_length,
             "track_seed": self.track_seed,
-            "time_theme": self.time_theme,
+            "location": self.location,
             "items": self.track_items,
             "physics": Config.physics_payload(),
             "elapsed_ms": int((time.time() - self.race_start_ts) * 1000) if self.race_start_ts else 0,
@@ -514,7 +605,7 @@ class Room:
                     "name": p.name,
                     "car_color": p.car_color,
                     "car_model": p.car_model,
-                    "car_decal": p.car_decal,
+                    "car_style": dict(p.car_style),
                     "x": p.net_state[0] if p.net_state else 0.0,
                     "z": p.last_z,
                     "finished": p.finished,
@@ -533,6 +624,6 @@ class Room:
             "state": self.state,
             "track_preset": self.track_preset,
             "track_length": self.track_length,
-            "time_theme": self.time_theme,
+            "location": self.location,
             "players": [p.public() for p in self.players.values()],
         }
