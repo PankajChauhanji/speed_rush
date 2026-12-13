@@ -6,7 +6,7 @@ services:
     plan: free
     buildCommand: "pip install -r requirements.txt"
     # Single worker is mandatory: room state lives in memory in one process.
-    startCommand: "gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:$PORT app:app"
+    startCommand: "gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:$PORT wsgi:app"
     healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
