@@ -17,27 +17,43 @@ window.Traffic = (function () {
 
   const GAP = 10.0;
 
-  /* Updates item.z / item.v in place for every obstacle (keeps item.z0). */
-  function update(obstacles, t) {
-    t = Math.max(0, t || 0);
-    const lanes = new Map();
+  /* Updates item.z / item.v in place for every obstacle (keeps item.z0).
+   * Lanes are grouped and ordered once per race (cached on the array), so a
+   * frame allocates nothing - no garbage-collector hitches at 60 fps. */
+  const laneCache = new WeakMap();
+  function lanesOf(obstacles) {
+    let lanes = laneCache.get(obstacles);
+    if (lanes && lanes.n === obstacles.length) return lanes.list;
+    const byX = new Map();
     for (let i = 0; i < obstacles.length; i++) {
       const o = obstacles[i];
       if (o.z0 === undefined) {
         o.z0 = o.z;
         o.v0 = o.v || 0;
       }
-      if (!lanes.has(o.x)) lanes.set(o.x, []);
-      lanes.get(o.x).push(o);
+      if (!byX.has(o.x)) byX.set(o.x, []);
+      byX.get(o.x).push(o);
     }
-    lanes.forEach(function (lane) {
+    const list = [];
+    byX.forEach(function (lane) {
       lane.sort(function (a, b) { return b.z0 - a.z0; }); // front first
-      let prevZ = null, prevV = null;
+      list.push(lane);
+    });
+    laneCache.set(obstacles, { n: obstacles.length, list: list });
+    return list;
+  }
+
+  function update(obstacles, t) {
+    t = Math.max(0, t || 0);
+    const lanes = lanesOf(obstacles);
+    for (let l = 0; l < lanes.length; l++) {
+      const lane = lanes[l];
+      let prevZ = 0, prevV = 0;
       for (let i = 0; i < lane.length; i++) {
         const o = lane[i];
         let v = o.v0;
         let z = o.z0 + v * t;
-        if (prevZ !== null && z > prevZ - GAP) {
+        if (i > 0 && z > prevZ - GAP) {
           z = prevZ - GAP;
           v = Math.min(v, prevV);
         }
@@ -46,7 +62,7 @@ window.Traffic = (function () {
         prevZ = z;
         prevV = v;
       }
-    });
+    }
   }
 
   // ------------------------------------------------------------------
@@ -211,14 +227,18 @@ window.Traffic = (function () {
     const up = new THREE.Vector3(0, 1, 0);
     const pos = new THREE.Vector3();
     const one = new THREE.Vector3(1, 1, 1);
+    const wp = { x: 0, y: 0, z: 0, heading: 0 };
+    const pose = curve.poseInto
+      ? function (x, z) { return curve.poseInto(x, z, wp); }
+      : function (x, z) { return curve.toWorld(x, z, 0); };
     function render() {
       for (let s = 0; s < sets.length; s++) {
         const set = sets[s];
         for (let i = 0; i < set.list.length; i++) {
           const o = set.list[i];
-          const wp = curve.toWorld(o.x, o.z, 0);
-          pos.set(wp.x, wp.y, wp.z);
-          q.setFromAxisAngle(up, wp.heading);
+          const p = pose(o.x, o.z);
+          pos.set(p.x, p.y, p.z);
+          q.setFromAxisAngle(up, p.heading);
           m4.compose(pos, q, one);
           for (let k = 0; k < set.meshes.length; k++) set.meshes[k].setMatrixAt(i, m4);
         }
