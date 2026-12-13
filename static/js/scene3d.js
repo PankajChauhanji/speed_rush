@@ -1,7 +1,7 @@
 /* Three.js 3D Studio-Grade Arcade Renderer for Speed Rush.
  *
  * Features:
- * - Shared CarModels (Apex Roadster & Formula Racer open-top designs + decals + animated driver)
+ * - Shared CarModels (GT, Muscle, Hypercar, Formula; lofted bodies, liveries, LED lights)
  * - Dynamic Full Day Cycle ("cycle": Morning -> Sunny Day -> Golden Sunset -> Neon Night)
  *   plus static Day / Sunset / Night themes + auto-headlights at dusk/night & inside tunnels
  * - 4 Track Zones: City Avenue -> Suspension Bridge over Water -> Neon Tunnel -> Stadium Finale
@@ -9,53 +9,6 @@
  */
 window.RaceScene3D = (function () {
   "use strict";
-
-  const PRESET_THEMES = {
-    morning: {
-      sky: new THREE.Color(0xfda4af),
-      fog: new THREE.Color(0xfde68a),
-      hemiSky: new THREE.Color(0xfff1f2),
-      hemiGround: new THREE.Color(0x4d7c0f),
-      hemiInt: 0.95,
-      sunColor: new THREE.Color(0xfef08a),
-      sunInt: 1.1,
-      grass: new THREE.Color(0x4ade80),
-      nightFactor: 0.0,
-    },
-    day: {
-      sky: new THREE.Color(0x38bdf8),
-      fog: new THREE.Color(0xbae6fd),
-      hemiSky: new THREE.Color(0xf0f9ff),
-      hemiGround: new THREE.Color(0x3f6212),
-      hemiInt: 1.05,
-      sunColor: new THREE.Color(0xfffbeb),
-      sunInt: 1.25,
-      grass: new THREE.Color(0x4ade80),
-      nightFactor: 0.0,
-    },
-    sunset: {
-      sky: new THREE.Color(0xf97316),
-      fog: new THREE.Color(0xfdba74),
-      hemiSky: new THREE.Color(0xffedd5),
-      hemiGround: new THREE.Color(0x431407),
-      hemiInt: 0.88,
-      sunColor: new THREE.Color(0xfde047),
-      sunInt: 1.25,
-      grass: new THREE.Color(0x65a30d),
-      nightFactor: 0.35,
-    },
-    night: {
-      sky: new THREE.Color(0x090d1a),
-      fog: new THREE.Color(0x0f172a),
-      hemiSky: new THREE.Color(0x334155),
-      hemiGround: new THREE.Color(0x090d16),
-      hemiInt: 0.68,
-      sunColor: new THREE.Color(0x93c5fd),
-      sunInt: 0.55,
-      grass: new THREE.Color(0x14532d),
-      nightFactor: 1.0,
-    },
-  };
 
   function makeAsphaltTexture(repeatV) {
     const c = document.createElement("canvas");
@@ -160,26 +113,6 @@ window.RaceScene3D = (function () {
     return new THREE.CanvasTexture(c);
   }
 
-  function makeBuildingTexture(facadeHex, isNight) {
-    const c = document.createElement("canvas");
-    c.width = 128;
-    c.height = 256;
-    const ctx = c.getContext("2d");
-    ctx.fillStyle = isNight ? "#1e293b" : facadeHex;
-    ctx.fillRect(0, 0, 128, 256);
-    for (let row = 0; row < 8; row++) {
-      for (let col = 0; col < 4; col++) {
-        const lit = isNight ? ((row * 5 + col * 3) % 3 !== 0) : ((row * 7 + col * 3) % 4 === 0);
-        ctx.fillStyle = lit ? "#fde047" : "#0f172a";
-        ctx.fillRect(12 + col * 28, 14 + row * 30, 18, 18);
-      }
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    return tex;
-  }
-
   function makeFuelLabelTexture() {
     const c = document.createElement("canvas");
     c.width = 128;
@@ -207,7 +140,7 @@ window.RaceScene3D = (function () {
     if (t) t.userData.shared = true;
   });
 
-  function buildCurvedRibbon(sStart, sEnd, step, width, xOffset, yOffset, curve) {
+  function buildCurvedRibbon(sStart, sEnd, step, width, xOffset, yOffset, curve, tile) {
     const segs = Math.max(2, Math.ceil((sEnd - sStart) / step));
     const positions = new Float32Array((segs + 1) * 2 * 3);
     const uvs = new Float32Array((segs + 1) * 2 * 2);
@@ -232,10 +165,12 @@ window.RaceScene3D = (function () {
       positions[pIdx++] = my;
       positions[pIdx++] = mz + st.lz * halfW;
 
+      // tile (metres): world-space UVs so a ground texture repeats evenly
+      const vv = tile ? (s - sStart) / tile : vCoord;
       uvs[uIdx++] = 0;
-      uvs[uIdx++] = vCoord;
-      uvs[uIdx++] = 1;
-      uvs[uIdx++] = vCoord;
+      uvs[uIdx++] = vv;
+      uvs[uIdx++] = tile ? width / tile : 1;
+      uvs[uIdx++] = vv;
 
       if (i < segs) {
         const a = i * 2;
@@ -492,49 +427,6 @@ window.RaceScene3D = (function () {
     return g;
   }
 
-  function createHorizonBackdrop() {
-    const backdrop = new THREE.Group();
-
-    const orbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false });
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 12), orbMat);
-    orb.position.set(160, 180, 180);
-    backdrop.add(orb);
-
-    const mtnMat = new THREE.MeshBasicMaterial({ color: 0x64748b, fog: true });
-    for (let i = 0; i < 24; i++) {
-      const angle = (i / 24) * Math.PI * 2;
-      const dist = 330 + (i % 3) * 28;
-      const h = 38 + ((i * 19) % 45);
-      const r = 42 + ((i * 11) % 30);
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mtnMat);
-      peak.position.set(Math.cos(angle) * dist, h / 2 - 8, Math.sin(angle) * dist);
-      backdrop.add(peak);
-    }
-
-    const cloudMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.82,
-      fog: false,
-    });
-    for (let i = 0; i < 18; i++) {
-      const ang = (i / 18) * Math.PI * 2 + 0.2;
-      const rad = 180 + (i % 4) * 45;
-      const cg = new THREE.Group();
-      const p1 = new THREE.Mesh(new THREE.DodecahedronGeometry(9, 0), cloudMat);
-      const p2 = new THREE.Mesh(new THREE.DodecahedronGeometry(7, 0), cloudMat);
-      p2.position.set(8, -1.5, 2);
-      const p3 = new THREE.Mesh(new THREE.DodecahedronGeometry(6.5, 0), cloudMat);
-      p3.position.set(-7.5, -2, -1);
-      cg.add(p1, p2, p3);
-      cg.scale.set(1.6, 0.72, 1.0);
-      cg.position.set(Math.cos(ang) * rad, 65 + (i % 3) * 18, Math.sin(ang) * rad);
-      backdrop.add(cg);
-    }
-
-    return { group: backdrop, orb, orbMat, mtnMat, cloudMat };
-  }
-
   /* All particles are ONE instanced mesh (one draw call instead of up to 200).
    * Per-particle colour uses instanceColor; per-particle fade uses a small
    * instanceAlpha attribute patched into MeshBasicMaterial. */
@@ -670,11 +562,22 @@ window.RaceScene3D = (function () {
   }
 
   // ---------- Main Scene Builder ----------
-  function create(mountEl, trackLength, trackCurve, timeTheme, items, grid, localUserId) {
+  // Used when a location module could not be downloaded: the race still runs.
+  const FALLBACK_LOCATION = {
+    theme: {
+      sky: 0x8ec5ff, fog: 0xcfe3f5, fogNear: 160, fogFar: 410,
+      hemiSky: 0xf0f9ff, hemiGround: 0x3f6212, hemiInt: 1.0, sunColor: 0xfffbeb, sunInt: 1.2,
+      ground: { type: "grass", color: 0xffffff }, sidewalk: 0x94a3b8, water: 0x2b6ca3,
+      horizon: { type: "mountains", color: 0x64748b },
+    },
+    build: function () {},
+  };
+
+  function create(mountEl, trackLength, trackCurve, locationId, items, grid, localUserId) {
     mountEl.innerHTML = "";
 
-    const isCycle = timeTheme === "cycle";
-    const initialTheme = isCycle ? PRESET_THEMES.morning : (PRESET_THEMES[timeTheme] || PRESET_THEMES.day);
+    const location = (window.SceneryKit && SceneryKit.get(locationId)) || FALLBACK_LOCATION;
+    const theme = location.theme;
     const curve = trackCurve;
 
     // Track zone boundaries (distinct visual landmarks across the race!)
@@ -690,8 +593,8 @@ window.RaceScene3D = (function () {
     const ribbonStep = 6;
 
     const scene = new THREE.Scene();
-    scene.background = initialTheme.sky.clone();
-    scene.fog = new THREE.Fog(initialTheme.fog.clone(), 160, 410);
+    scene.background = new THREE.Color(theme.sky);
+    scene.fog = new THREE.Fog(theme.fog, theme.fogNear || 160, theme.fogFar || 410);
 
     const camera = new THREE.PerspectiveCamera(
       62,
@@ -717,18 +620,15 @@ window.RaceScene3D = (function () {
     renderer.setSize(mountEl.clientWidth, mountEl.clientHeight);
     mountEl.appendChild(renderer.domElement);
 
-    const hemiLight = new THREE.HemisphereLight(
-      initialTheme.hemiSky.clone(),
-      initialTheme.hemiGround.clone(),
-      initialTheme.hemiInt
-    );
+    const hemiLight = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, theme.hemiInt);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(initialTheme.sunColor.clone(), initialTheme.sunInt);
-    sunLight.position.set(55, 85, 60);
+    const sunLight = new THREE.DirectionalLight(theme.sunColor, theme.sunInt);
+    const sp = theme.sunPos || [55, 85, 60];
+    sunLight.position.set(sp[0], sp[1], sp[2]);
     scene.add(sunLight);
 
-    const horizon = createHorizonBackdrop();
+    const horizon = SceneryKit.buildHorizon(theme.horizon, theme.clouds, theme.sun);
     scene.add(horizon.group);
 
     // Everything that never moves goes under staticRoot, which is merged
@@ -737,21 +637,26 @@ window.RaceScene3D = (function () {
     staticRoot.name = "static-scenery";
     scene.add(staticRoot);
 
-    // Terrain ribbon (grass)
-    const groundMat = new THREE.MeshLambertMaterial({ color: initialTheme.grass.clone(), side: THREE.DoubleSide });
-    staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, 14, 380, 0, -0.22, curve), groundMat));
+    // Terrain: tiled ground texture of the location (grass, sand, snow...)
+    const groundSpec = theme.ground || { type: "grass" };
+    const groundMat = new THREE.MeshLambertMaterial({
+      map: SceneryKit.groundTexture(groundSpec.type),
+      color: groundSpec.color !== undefined ? groundSpec.color : 0xffffff,
+      side: THREE.DoubleSide,
+    });
+    staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, 14, 380, 0, -0.22, curve, 9), groundMat));
 
-    // Shimmering Water Zone under Suspension Bridge (35% -> 60%)
+    // River / dry bed under the bridge zone
     const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.18,
-      metalness: 0.35,
+      color: theme.water !== undefined ? theme.water : 0x2b6ca3,
+      roughness: theme.waterRough !== undefined ? theme.waterRough : 0.18,
+      metalness: 0.3,
       side: THREE.DoubleSide,
     });
     staticRoot.add(new THREE.Mesh(buildCurvedRibbon(bridgeStart, bridgeEnd, 12, 340, 0, -0.09, curve), waterMat));
 
-    // Sidewalks / bridge deck edges
-    const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8, side: THREE.DoubleSide });
+    // Sidewalks / road shoulders
+    const sidewalkMat = new THREE.MeshLambertMaterial({ color: theme.sidewalk !== undefined ? theme.sidewalk : 0x94a3b8, side: THREE.DoubleSide });
     [-11.8, 11.8].forEach(function (sx) {
       staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, ribbonStep, 7.2, sx, -0.02, curve), sidewalkMat));
     });
@@ -801,77 +706,6 @@ window.RaceScene3D = (function () {
     dashMesh.instanceMatrix.needsUpdate = true;
     staticRoot.add(dashMesh);
 
-    // ---- ZONE LANDMARKS ----
-    // 1. Suspension Bridge Towers (35% -> 60%)
-    const bridgeSteelMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.45 });
-    const bridgeBeamMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-    for (let s = bridgeStart + 40; s < bridgeEnd - 30; s += 140) {
-      const wp = curve.toWorld(0, s, 0);
-      const tower = new THREE.Group();
-      [-10.2, 10.2].forEach(function (px) {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(1.5, 22, 1.5), bridgeSteelMat);
-        col.position.set(px, 11, 0);
-        tower.add(col);
-      });
-      const crossTop = new THREE.Mesh(new THREE.BoxGeometry(22.0, 1.6, 1.4), bridgeSteelMat);
-      crossTop.position.set(0, 19.5, 0);
-      tower.add(crossTop);
-      const crossMid = new THREE.Mesh(new THREE.BoxGeometry(22.0, 1.1, 1.1), bridgeBeamMat);
-      crossMid.position.set(0, 11.5, 0);
-      tower.add(crossMid);
-      tower.position.set(wp.x, wp.y, wp.z);
-      tower.rotation.y = wp.heading;
-      staticRoot.add(tower);
-    }
-
-    // 2. Neon Highway Tunnel (62% -> 78%)
-    const tunnelWallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    const tunnelNeonCyan = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-    const tunnelNeonAmber = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    for (let s = tunnelStart; s < tunnelEnd; s += 16) {
-      const wp = curve.toWorld(0, s, 0);
-      const rib = new THREE.Group();
-      [-9.2, 9.2].forEach(function (wx) {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(1.2, 8.2, 16.5), tunnelWallMat);
-        wall.position.set(wx, 4.1, 0);
-        rib.add(wall);
-      });
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(19.6, 1.2, 16.5), tunnelWallMat);
-      roof.position.set(0, 8.2, 0);
-      rib.add(roof);
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(14.5, 0.25, 1.4),
-        (Math.floor(s / 16) % 2 === 0) ? tunnelNeonCyan : tunnelNeonAmber
-      );
-      strip.position.set(0, 7.5, 0);
-      rib.add(strip);
-      rib.position.set(wp.x, wp.y, wp.z);
-      rib.rotation.y = wp.heading;
-      staticRoot.add(rib);
-    }
-
-    // 3. Stadium Grandstands near Finish (80% -> 100%)
-    const standMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-    const roofStandMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
-    for (let s = stadiumStart; s < trackLength + 60; s += 75) {
-      [-1, 1].forEach(function (side) {
-        const wp = curve.toWorld(side * 20, s, 0);
-        const st = new THREE.Group();
-        const tier1 = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 46), standMat);
-        tier1.position.set(0, 1.5, 0);
-        st.add(tier1);
-        const tier2 = new THREE.Mesh(new THREE.BoxGeometry(6, 5.5, 46), standMat);
-        tier2.position.set(side * 2, 4.2, 0);
-        st.add(tier2);
-        const canopy = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 48), roofStandMat);
-        canopy.position.set(0, 9.5, 0);
-        st.add(canopy);
-        st.position.set(wp.x, wp.y, wp.z);
-        st.rotation.y = wp.heading;
-        staticRoot.add(st);
-      });
-    }
-
     // Outer-Curve Yellow/Black Chevron Turn Warning Signs
     const signPostMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const leftChevMat = new THREE.MeshBasicMaterial({ map: sharedChevronLeftTex, side: THREE.DoubleSide });
@@ -899,149 +733,45 @@ window.RaceScene3D = (function () {
       }
     }
 
-    // City Buildings (placed outside Bridge / Tunnel / Stadium zones)
-    const palettes = ["#e2e8f0", "#fde68a", "#bfdbfe", "#fecaca"];
-    const bldgStep = 50;
-    const bldgSlots = Math.floor(totalLen / bldgStep);
-    const nightBuild = timeTheme === "night" || isCycle;
-    palettes.forEach(function (hex, pIdx) {
-      const tex = makeBuildingTexture(hex, nightBuild);
-      const bMat = new THREE.MeshLambertMaterial({ map: tex });
-      const bGeo = new THREE.BoxGeometry(1, 1, 1);
-      const instances = [];
-      for (let i = 0; i < bldgSlots; i++) {
-        const bs = sStart + 20 + i * bldgStep + ((i * 9) % 12);
-        if ((bs >= bridgeStart && bs <= bridgeEnd) || (bs >= tunnelStart && bs <= tunnelEnd) || (bs >= stadiumStart && bs <= trackLength + 60)) {
-          continue;
+    // ---- Location scenery (buildings, trees, bridge, tunnel, finale...) ----
+    const kit = SceneryKit.makeKit({
+      scene: scene,
+      root: staticRoot,
+      curve: curve,
+      trackLength: trackLength,
+      zones: { bridgeStart: bridgeStart, bridgeEnd: bridgeEnd, tunnelStart: tunnelStart, tunnelEnd: tunnelEnd, stadiumStart: stadiumStart },
+      sStart: sStart,
+      sEnd: sEnd,
+      seed: SceneryKit.hashStr((locationId || "x") + ":" + trackLength),
+      ribbon: function (a, b, step, width, xOff, yOff, tile) {
+        return buildCurvedRibbon(a, b, step, width, xOff, yOff, curve, tile);
+      },
+      parkedCars: function (opts) {
+        const models = opts.models || ["gt", "muscle", "hyper"];
+        const colors = opts.colors || ["#a8b3c1", "#1d4ed8", "#f1f5f9", "#475569", "#0f172a", "#c8102e"];
+        const rims = ["sport", "mesh", "turbine", "classic"];
+        let n = 0;
+        for (let s = opts.from || 45; s < (opts.to || sEnd - 80); s += opts.step || 170) {
+          if (kit.inZones(s, opts.skip || ["bridge", "tunnel"], 10)) continue;
+          const side = n % 2 === 0 ? -1 : 1;
+          const parked = CarModels.createCar({
+            model: models[n % models.length],
+            color: colors[n % colors.length],
+            style: { finish: "gloss", rims: rims[n % rims.length], rim_color: "silver", livery: "none", spoiler: "none" },
+            lod: "low",
+            isLocal: false,
+            includeDriver: false,
+          });
+          kit.place(parked, side * (opts.x || 11.6), s, 0.06, side > 0 ? 0 : Math.PI);
+          n++;
         }
-        [-1, 1].forEach(function (side) {
-          const hash = (i * 13 + (side > 0 ? 5 : 2)) % 4;
-          if (hash !== pIdx) return;
-          const w = 10 + ((i * 7 + pIdx * 3) % 8);
-          const h = 14 + ((i * 11 + pIdx * 5) % 24);
-          const d = 14 + ((i * 5) % 10);
-          const wp = curve.toWorld(side * (23 + w / 2 + ((i * 3) % 5)), bs, h / 2 - 1.5);
-          instances.push({ x: wp.x, y: wp.y, z: wp.z, sx: w, sy: h, sz: d, ry: wp.heading });
-        });
-      }
-      if (instances.length === 0) return;
-      const im = new THREE.InstancedMesh(bGeo, bMat, instances.length);
-      instances.forEach(function (it, idx) {
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, it.ry, 0);
-        dummy.scale.set(it.sx, it.sy, it.sz);
-        dummy.updateMatrix();
-        im.setMatrixAt(idx, dummy.matrix);
-      });
-      im.instanceMatrix.needsUpdate = true;
-      staticRoot.add(im);
+      },
     });
-    dummy.scale.set(1, 1, 1);
-
-    // Multi-tiered lush trees (skip bridge & tunnel)
-    const treeStep = 30;
-    const treePositions = [];
-    for (let s = sStart + 15; s < sEnd; s += treeStep) {
-      if ((s >= bridgeStart && s <= bridgeEnd) || (s >= tunnelStart && s <= tunnelEnd)) continue;
-      treePositions.push(s);
-    }
-    const trunkMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.28, 0.42, 2.8, 7),
-      new THREE.MeshLambertMaterial({ color: 0x78350f }),
-      treePositions.length * 2
-    );
-    const crownLow = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(1.95, 0),
-      new THREE.MeshLambertMaterial({ color: 0x15803d }),
-      treePositions.length * 2
-    );
-    const crownTop = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(1.4, 0),
-      new THREE.MeshLambertMaterial({ color: 0x22c55e }),
-      treePositions.length * 2
-    );
-    let ti = 0;
-    treePositions.forEach(function (ts, i) {
-      [-1, 1].forEach(function (side) {
-        const sc = 0.85 + ((i * 3) % 4) * 0.12;
-        const wp = curve.toWorld(side * (16.8 + ((i * 5) % 3)), ts, 0);
-        dummy.position.set(wp.x, wp.y + 1.4 * sc, wp.z);
-        dummy.scale.set(sc, sc, sc);
-        dummy.rotation.set(0, i * 0.7, 0);
-        dummy.updateMatrix();
-        trunkMesh.setMatrixAt(ti, dummy.matrix);
-
-        dummy.position.set(wp.x, wp.y + 3.6 * sc, wp.z);
-        dummy.updateMatrix();
-        crownLow.setMatrixAt(ti, dummy.matrix);
-
-        dummy.position.set(wp.x + side * 0.25, wp.y + 4.9 * sc, wp.z + 0.2);
-        dummy.updateMatrix();
-        crownTop.setMatrixAt(ti, dummy.matrix);
-        ti++;
-      });
-    });
-    dummy.scale.set(1, 1, 1);
-    trunkMesh.instanceMatrix.needsUpdate = true;
-    crownLow.instanceMatrix.needsUpdate = true;
-    crownTop.instanceMatrix.needsUpdate = true;
-    staticRoot.add(trunkMesh);
-    staticRoot.add(crownLow);
-    staticRoot.add(crownTop);
-
-    // Streetlamps (skip tunnel)
-    const lampPositions = [];
-    for (let s = sStart + 25; s < sEnd; s += 60) {
-      if (s >= tunnelStart && s <= tunnelEnd) continue;
-      lampPositions.push(s);
-    }
-    const poleMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.11, 0.14, 7.2, 6),
-      new THREE.MeshLambertMaterial({ color: 0x475569 }),
-      lampPositions.length * 2
-    );
-    const bulbMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1.1, 0.24, 0.45),
-      new THREE.MeshBasicMaterial({ color: 0xfef9c3 }),
-      lampPositions.length * 2
-    );
-    let li = 0;
-    lampPositions.forEach(function (ls) {
-      [-1, 1].forEach(function (side) {
-        const wpPole = curve.toWorld(side * 9.0, ls, 3.6);
-        dummy.position.set(wpPole.x, wpPole.y, wpPole.z);
-        dummy.rotation.set(0, wpPole.heading, 0);
-        dummy.updateMatrix();
-        poleMesh.setMatrixAt(li, dummy.matrix);
-
-        const wpBulb = curve.toWorld(side * 8.45, ls, 7.15);
-        dummy.position.set(wpBulb.x, wpBulb.y, wpBulb.z);
-        dummy.updateMatrix();
-        bulbMesh.setMatrixAt(li, dummy.matrix);
-        li++;
-      });
-    });
-    poleMesh.instanceMatrix.needsUpdate = true;
-    bulbMesh.instanceMatrix.needsUpdate = true;
-    staticRoot.add(poleMesh);
-    staticRoot.add(bulbMesh);
-
-    // Parked Shoulder Cars
-    const roadsideColors = ["#cbd5e1", "#60a5fa", "#fb923c", "#a78bfa", "#34d399", "#f472b6"];
-    for (let s = 45; s < sEnd - 80; s += 170) {
-      if ((s >= bridgeStart && s <= bridgeEnd) || (s >= tunnelStart && s <= tunnelEnd)) continue;
-      const side = (Math.floor(s / 170) % 2 === 0) ? -1 : 1;
-      const parked = CarModels.createCar({
-        model: "roadster",
-        color: roadsideColors[Math.floor(s) % roadsideColors.length],
-        decal: "clean",
-        isLocal: false,
-        includeDriver: false,
-      });
-      const wp = curve.toWorld(side * 11.6, s, 0.06);
-      parked.position.set(wp.x, wp.y, wp.z);
-      parked.rotation.y = wp.heading + (side > 0 ? 0 : Math.PI);
-      staticRoot.add(parked);
+    let locationRuntime = null;
+    try {
+      locationRuntime = location.build(kit) || null;
+    } catch (e) {
+      console.warn("location build failed", e);
     }
 
     // Start & Finish Gantries
@@ -1108,17 +838,24 @@ window.RaceScene3D = (function () {
       if (c !== horizon.orb) StaticBatch.freeze(c);
     });
 
-    // Open-top Racer Cars (Apex Roadster or Formula Racer) + painted starting grid boxes
+    // Racer cars (each player's garage build) + painted starting grid boxes
     const carMeshes = new Map();
-    const startHeadlights = timeTheme === "night";
+    // Stable 2-digit race number per player (used by the "Race Number" livery).
+    function raceNumber(uid) {
+      let h = 0;
+      for (let i = 0; i < (uid || "").length; i++) h = (h * 31 + uid.charCodeAt(i)) >>> 0;
+      return 2 + (h % 98);
+    }
+    const startHeadlights = !!theme.night;
     grid.forEach(function (entry) {
       scene.add(createStartGridBox(entry.x, entry.z, curve));
       const isLocal = entry.user_id === localUserId;
       const car = CarModels.createCar({
-        model: entry.car_model || "roadster",
+        model: entry.car_model || "gt",
         color: entry.car_color,
-        decal: entry.car_decal || "stripes",
-        name: entry.name,
+        style: entry.car_style,
+        number: raceNumber(entry.user_id),
+        name: entry.is_bot ? "🤖 " + entry.name : entry.name,
         isLocal: isLocal,
         includeDriver: true,
         headlightsOn: startHeadlights,
@@ -1131,7 +868,7 @@ window.RaceScene3D = (function () {
       carMeshes.set(entry.user_id, {
         mesh: car,
         color: entry.car_color,
-        name: entry.name,
+        name: entry.is_bot ? "🤖 " + entry.name : entry.name,
         isLocal: isLocal,
         x: entry.x,
         z: entry.z,
@@ -1146,45 +883,7 @@ window.RaceScene3D = (function () {
 
     function updateDynamicLighting(progressS) {
       const inTunnel = progressS >= tunnelStart && progressS <= tunnelEnd;
-      let nightFactor = initialTheme.nightFactor;
-
-      if (isCycle) {
-        const p = Math.max(0, Math.min(1, progressS / Math.max(1, trackLength)));
-        let fromT, toT, t;
-        if (p < 0.35) {
-          fromT = PRESET_THEMES.morning;
-          toT = PRESET_THEMES.day;
-          t = p / 0.35;
-        } else if (p < 0.72) {
-          fromT = PRESET_THEMES.day;
-          toT = PRESET_THEMES.sunset;
-          t = (p - 0.35) / 0.37;
-        } else {
-          fromT = PRESET_THEMES.sunset;
-          toT = PRESET_THEMES.night;
-          t = (p - 0.72) / 0.28;
-        }
-        scene.background.lerpColors(fromT.sky, toT.sky, t);
-        scene.fog.color.lerpColors(fromT.fog, toT.fog, t);
-        hemiLight.color.lerpColors(fromT.hemiSky, toT.hemiSky, t);
-        hemiLight.groundColor.lerpColors(fromT.hemiGround, toT.hemiGround, t);
-        hemiLight.intensity = fromT.hemiInt + (toT.hemiInt - fromT.hemiInt) * t;
-        sunLight.color.lerpColors(fromT.sunColor, toT.sunColor, t);
-        sunLight.intensity = fromT.sunInt + (toT.sunInt - fromT.sunInt) * t;
-        groundMat.color.lerpColors(fromT.grass, toT.grass, t);
-        nightFactor = fromT.nightFactor + (toT.nightFactor - fromT.nightFactor) * t;
-
-        // Smooth sun arc from morning east -> noon overhead -> sunset west -> moon
-        const sunAngle = p * Math.PI;
-        horizon.orb.position.set(
-          Math.cos(sunAngle) * 200,
-          Math.max(45, Math.sin(sunAngle) * 210),
-          180
-        );
-        horizon.orbMat.color.setHex(nightFactor > 0.65 ? 0xe2e8f0 : 0xfef08a);
-        horizon.cloudMat.opacity = 0.82 - nightFactor * 0.5;
-      }
-
+      const nightFactor = theme.night ? 1 : 0;
       const lightsOn = inTunnel || nightFactor > 0.45;
       carMeshes.forEach(function (rec) {
         const ud = rec.mesh.userData;
@@ -1394,6 +1093,7 @@ window.RaceScene3D = (function () {
         }
       }
       particles.update(dt);
+      if (locationRuntime && locationRuntime.update) locationRuntime.update(dt, camera);
       renderer.render(scene, camera);
     }
 
