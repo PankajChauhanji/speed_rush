@@ -1,13 +1,20 @@
 """
 Speed Rush — Application Entrypoint.
 """
-import eventlet
-eventlet.monkey_patch()
+import os
+import sys
+
+# Under gunicorn the eventlet worker patches itself after it forks. Patching
+# here would also patch the gunicorn MASTER when Render preloads the app
+# (GUNICORN_CMD_ARGS=--preload), which crashes its signal loop with
+# "do not call blocking functions from the mainloop".
+if "gunicorn" not in os.path.basename(sys.argv[0] if sys.argv else ""):
+    import eventlet
+    eventlet.monkey_patch()
 
 import gzip
 import hashlib
 import logging
-import os
 import re
 
 from flask import Flask, redirect, render_template, request, send_from_directory, url_for
@@ -122,8 +129,13 @@ socketio = SocketIO(
 connection.register(socketio)
 lobby.register(socketio)
 race.register(socketio)
-director.start_sweeper(socketio)
-director.start_race_ticker(socketio)
+# Race ticker + sweeper start in the process that serves players (first
+# request / socket connect), never at import - see director.ensure_background_tasks.
+
+
+@app.before_request
+def _ensure_loops():
+    director.ensure_background_tasks(socketio)
 
 
 def missing_static_files() -> list[str]:
@@ -242,7 +254,8 @@ def favicon():
 def healthz():
     with room_manager.lock:
         stats = room_manager.stats()
-    return {"status": "ok", **stats}, 200
+    # ticker_age_s should stay well under 1 s; a large value means car sync is down.
+    return {"status": "ok", **stats, **director.loop_status()}, 200
 
 
 if __name__ == "__main__":
