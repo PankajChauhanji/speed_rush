@@ -571,10 +571,47 @@ window.CarModels = (function () {
     return out;
   }
 
+  /* Light wheel for far-away racers: tyre + barrel + rim face merged into ONE
+   * mesh (colours baked into vertices) = 1 draw call per wheel instead of 3. */
+  function lowWheelGeometry(r, w, rims, rimColor) {
+    mats();
+    shared.wheels = shared.wheels || {};
+    const key = ["lowmerged", r, w, rims, rimColor].join("|");
+    if (shared.wheels[key]) return shared.wheels[key];
+    const g = wheelGeometries(r, w, rims, true);
+    const rimHex = RIM_HEX[rimColor] !== undefined ? RIM_HEX[rimColor] : RIM_HEX.gunmetal;
+    const parts = [[g.tire, 0x1a1b1f], [g.barrel, 0x15171c]].concat(g.face.map(function (f) { return [f, rimHex]; }));
+    const list = parts.map(function (p) {
+      const geo = p[0].clone(); // the per-part geometries stay cached and shared
+      const c = new THREE.Color(p[1]);
+      const n = geo.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      return geo;
+    });
+    const colors = list.map(function (geo) { return geo.attributes.color.array; });
+    const merged = mergeGeos(list);
+    const all = new Float32Array(merged.attributes.position.count * 3);
+    let o = 0;
+    colors.forEach(function (arr) { all.set(arr, o); o += arr.length; });
+    merged.setAttribute("color", new THREE.BufferAttribute(all, 3));
+    markShared(merged);
+    shared.wheels[key] = merged;
+    return merged;
+  }
+
   function addWheel(root, x, y, z, r, w, style, low) {
     const m = mats();
-    const g = wheelGeometries(r, w, style.rims, low);
     const spin = new THREE.Group(); // the part the scene rotates
+    if (low) {
+      if (!m.wheelLow) m.wheelLow = markShared(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 }));
+      spin.add(new THREE.Mesh(lowWheelGeometry(r, w, style.rims, style.rim_color), m.wheelLow));
+      spin.position.set(x, y, z);
+      root.add(spin);
+      return spin;
+    }
+    const g = wheelGeometries(r, w, style.rims, low);
     spin.add(new THREE.Mesh(g.tire, m.tire));
     spin.add(new THREE.Mesh(g.barrel, m.trim));
     const rimMat = rimMaterial(style.rim_color);

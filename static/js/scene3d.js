@@ -777,7 +777,12 @@ window.RaceScene3D = (function () {
         number: raceNumber(entry.user_id),
         name: entry.is_bot ? "🤖 " + entry.name : entry.name,
         isLocal: isLocal,
-        includeDriver: true,
+        // Your own car (right in front of the camera) in full detail; every
+        // other racer - usually 10-100 m away - uses the light model: about a
+        // third of the draw calls and triangles and no clearcoat shader,
+        // which is what keeps phones smooth with 5 bots around you.
+        lod: isLocal ? "high" : "low",
+        includeDriver: isLocal,
         headlightsOn: startHeadlights,
         withSpotLight: isLocal,
       });
