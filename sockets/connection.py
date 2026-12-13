@@ -12,13 +12,15 @@ from flask import request
 
 from game.manager import room_manager
 from .common import after_roster_change, locked
+from . import director
 
 log = logging.getLogger("speed_rush.connection")
 
 
 def register(socketio) -> None:
     @socketio.on("connect")
-    def handle_connect():
+    def handle_connect(*_args):
+        director.ensure_background_tasks(socketio)
         log.debug("socket connected: sid=%s", request.sid)
 
     @socketio.on("disconnect")
