@@ -12,6 +12,7 @@ Process-wide (started once from app.py):
   * sweeper: expires offline players, migrates hosts, deletes dead rooms
 """
 import logging
+import os
 import time
 import traceback
 
@@ -92,17 +93,76 @@ def _start_race_cap(socketio, code: str, race_gen: int, seconds: float) -> None:
     socketio.start_background_task(_cap_task)
 
 
+# ---------------------------------------------------------------------------
+# Process-wide loops: started lazily IN THE SERVING PROCESS, watched for life.
+#
+# They must not be started at import time: under ``gunicorn --preload`` (or
+# any pre-fork server) the app is imported in the master, the greenlets live
+# there, and the worker that actually serves players never runs them - races
+# start but no car is ever moved. ``ensure_background_tasks`` is called on
+# every request / socket connect; it is a cheap pid + heartbeat check that
+# (re)starts the loops when this process has none or one has stopped.
+# ---------------------------------------------------------------------------
+_loops = {"pid": None, "ticker_beat": 0.0, "sweeper_beat": 0.0, "ticker_gen": 0, "sweeper_gen": 0}
+_STALE_SEC = 10.0  # a loop that has not beaten for this long is dead
+
+
+def ensure_background_tasks(socketio) -> None:
+    pid = os.getpid()
+    now = time.time()
+    if _loops["pid"] != pid:
+        _loops["pid"] = pid
+        _loops["ticker_beat"] = _loops["sweeper_beat"] = now
+        log.info("starting race ticker + sweeper in process %d", pid)
+        start_race_ticker(socketio)
+        start_sweeper(socketio)
+        return
+    if now - _loops["ticker_beat"] > _STALE_SEC:
+        log.error("race ticker stopped (%.0fs silent) - restarting", now - _loops["ticker_beat"])
+        _loops["ticker_beat"] = now
+        start_race_ticker(socketio)
+    if now - _loops["sweeper_beat"] > max(_STALE_SEC, Config.SWEEP_INTERVAL * 3):
+        log.error("sweeper stopped - restarting")
+        _loops["sweeper_beat"] = now
+        start_sweeper(socketio)
+
+
+def loop_status() -> dict:
+    now = time.time()
+    return {
+        "pid": os.getpid(),
+        "loops_pid": _loops["pid"],
+        "ticker_age_s": round(now - _loops["ticker_beat"], 2) if _loops["ticker_beat"] else None,
+        "sweeper_age_s": round(now - _loops["sweeper_beat"], 2) if _loops["sweeper_beat"] else None,
+    }
+
+
 def start_race_ticker(socketio) -> None:
+    # A newer ticker (watchdog restart) retires this one: never two at once,
+    # or bots would be driven twice per tick.
+    _loops["ticker_gen"] += 1
+    my_gen = _loops["ticker_gen"]
     interval = 1.0 / max(1, Config.STATE_FLUSH_HZ)
     idle_interval = 0.5
 
     def _tick_loop():
         racing = False
         last = time.time()
+        next_at = last
         while True:
+            # Steady cadence: sleep until the next tick's slot, not a fixed
+            # interval after this tick's work (that drifts and arrives uneven).
             # Nobody racing anywhere: wake twice a second, not 30 times.
-            socketio.sleep(interval if racing else idle_interval)
+            next_at += interval if racing else idle_interval
+            delay = next_at - time.time()
+            if delay < -0.25:  # fell far behind (stall): resync instead of bursting
+                next_at = time.time()
+                delay = 0.0
+            socketio.sleep(max(0.0, delay))
+            if my_gen != _loops["ticker_gen"]:
+                return
             now = time.time()
+            _loops["ticker_beat"] = now
             dt = min(0.1, now - last)  # clamp: a stalled loop must not teleport bots
             last = now
             try:
@@ -121,9 +181,13 @@ def start_race_ticker(socketio) -> None:
                                 finishes.append((code, info))
                         except Exception:
                             log.error("room %s: bots failed:\n%s", code, traceback.format_exc())
-                        batch = room.take_net_batch()
+                        batch = room.take_net_batch(now)
                         if batch:
-                            outgoing.append((code, {"g": room.race_gen, "c": batch}))
+                            # t: race time (ms) these positions are for. Clients
+                            # interpolate on it, not on arrival time, so network
+                            # jitter never shows up as stop-and-go cars.
+                            t_ms = int((now - room.race_start_ts) * 1000) if room.race_start_ts is not None else 0
+                            outgoing.append((code, {"g": room.race_gen, "t": t_ms, "c": batch}))
                     for code, info in finishes:
                         room = room_manager.get_room(code)
                         if room and room.state == "RACING":
@@ -137,9 +201,15 @@ def start_race_ticker(socketio) -> None:
 
 
 def start_sweeper(socketio) -> None:
+    _loops["sweeper_gen"] += 1
+    my_gen = _loops["sweeper_gen"]
+
     def _sweep_loop():
         while True:
             socketio.sleep(Config.SWEEP_INTERVAL)
+            if my_gen != _loops["sweeper_gen"]:
+                return
+            _loops["sweeper_beat"] = time.time()
             try:
                 with room_manager.lock:
                     changes = room_manager.sweep(now=time.time())
