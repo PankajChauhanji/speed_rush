@@ -49,6 +49,8 @@ const results = {
   car_graze:        run({ cars: ahead(1.0, 1.8, 40) }),        // barely touching
   car_shoved:       run({ cars: ahead(-3.0, 0.2, 48) }),       // hit from behind
   obstacle_full:    run({ items: [{ id: 1, type: "obstacle", x: 0.4, z: 102.5 }] }),
+  // Rear-ending moving traffic (60 km/h = 12 m/s): drop to its speed, not to zero
+  traffic_full:     run({ items: [{ id: 1, type: "obstacle", x: 0.4, z: 102.5, v: 12 }] }),
   obstacle_clip:    run({ items: [{ id: 1, type: "obstacle", x: 1.3, z: 102.5 }] }),
   obstacle_graze:   run({ items: [{ id: 1, type: "obstacle", x: 1.9, z: 102.5 }] }),
   obstacle_near_miss: run({ items: [{ id: 1, type: "obstacle", x: 2.6, z: 99.0 }] }),
