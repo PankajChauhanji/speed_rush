@@ -112,6 +112,52 @@ Requires **Python 3.10+** (Python 3.12 recommended to match `render.yaml`).
 
 During a race, clients send their car state at 20 Hz and the server sends **one batched `cars` packet per room per tick** instead of relaying every packet to every player.
 
+## Race Locations
+
+The host picks a location in the lobby (it replaces the old time-of-day themes):
+
+| Location | Look |
+| :--- | :--- |
+| 🇺🇸 USA — Metro City | Glass skyscrapers with setbacks, brick blocks with shops and rooftop water tanks, yellow cabs, red suspension bridge, tiled tunnel, stadium |
+| 🇮🇳 India — Hill Town | Colourful 2–4 storey homes with balconies and black water tanks, temples, palms and banyans, auto-rickshaws, Howrah-style truss bridge, hill tunnel, cricket stadium |
+| 🌍 Africa — Savanna & Desert | Adobe houses with roof beams, round thatched huts, acacia and baobab trees, dunes and mesas, rusty truss bridge over a dry riverbed, sandstone tunnel, market tents |
+| 🇪🇺 Europe — Alpine Winter | Snowfall, half-timbered houses and chalets with snowy roofs, stone church, pine forests, the Alps, stone bridge with gate towers, Christmas market |
+
+**Load only what's used:** each location is its own script (`static/js/locations/<id>.js`). The browser downloads only the selected one — preloaded when the host picks it, or awaited during the countdown. Shared building blocks (facade textures with real floor/window sizing, walls/roofs, instanced trees, horizon, snowfall) live in `static/js/scenery_kit.js`. Adding a location = one new file + one entry in `Config.LOCATIONS`.
+
+## Computer Racers, Sound & Controls
+
+- **AI opponents** (`game/bots.py`): the host adds bots in the lobby (+ Easy / + Medium / + Hard, removable). The server drives them in the race ticker and sends them in the same batched `cars` packet, so everyone sees the same bots. They dodge standing vehicles, take pickups, boost on straights and use mild catch-up; Easy bots react late and sometimes clip a vehicle. Bots start at the front, never host, never keep a room alive, and the race only waits for humans.
+- **Collisions are tiered by how square the hit is** (checked by `tests/test_physics_collisions.py`, which runs the real `physics.js` in Node):
+
+  | Contact | Speed kept | Effect |
+  | :--- | :--- | :--- |
+  | Full hit into a slower car ahead (same lane) | down to that car's speed | big shake, debris, crunch, red impact flash, strong vibration |
+  | Side / partial contact with a car | ~98% | pushed apart, sparks, door bang, light shake |
+  | Light graze | ~100% | nudged sideways, sparks, scrape sound |
+  | Shoved from behind | +3% | small push forward |
+  | Full hit on a parked vehicle | ~8% | crash |
+  | Clipping / brushing a parked vehicle | 90% / 98% | sparks, small push |
+- Near misses and close overtakes give a short speed burst and count toward the 😮 Daredevil award.
+- **Home page**: Quick Race (a room pre-filled with Easy/Medium/Hard bots) or Race with Friends (private room), plus join-by-code.
+- **Sound** (`static/js/audio.js`, all procedural): 6-gear engine with shift chirps and turbo whine, wind and tyre screech, car-contact and near-miss effects, and per-location ambience (city horns, Indian birds and traffic, desert wind and insects, Alpine wind and a church bell).
+- **Phone steering**: Buttons (default) or **Tilt phone** in the garage card. Tilt is analog (3° dead zone, full lock ≈22°), centres itself at GO, has a ⟲ Recenter button, asks for motion permission on iPhone, and falls back to buttons if no sensor data arrives.
+
+## Garage & Cars
+
+- **Vehicle types** (looks only, all drive the same): GT Coupé, Muscle, Hypercar, Formula.
+- **Modify Car** screen (live 3D preview, drag to rotate): paint colour + finish (gloss / metallic / matte / pearl), rim style + rim finish, livery (stripes, side stripe, race number, carbon hood, two-tone) and rear spoiler. The catalogue lives in `Config` (`CAR_MODELS`, `CAR_STYLE_FIELDS`…) and the server validates every choice.
+- Cars are built procedurally in `static/js/car_models.js`: lofted bodies with wheel arches, clear-coat paint with environment reflections, tinted glass, LED head/tail lights, multi-spoke rims with brake calipers. Night driving shows a soft light pool on the road instead of beam cones.
+- The last build is remembered per device (`localStorage`) and re-applied in the next room.
+- Top speed 220 km/h, 320 km/h with boost (`BASE_MAX_SPEED` / `BOOST_MAX_SPEED`, shown as m/s × 5).
+
+## Connection Reliability
+
+- Socket.IO and Three.js are served from `static/js/vendor/` (no third-party CDN on the room page).
+- The client connects like Super Cards: HTTP long-polling first, then upgrades to WebSocket, so it works on networks that block WebSockets.
+- The room page shows "Connecting… / Joining room…" until the server confirms the seat, and a clear message if the server can't be reached.
+- Invite: **Copy**, **Share** (native share sheet) and **WhatsApp**. Opening a room link joins directly with the saved name, or asks for one first.
+
 ## Performance Notes
 
 - **Static scenery batching** (`static/js/static_batch.js`): every mesh that never moves is merged by material into one geometry per 220 m cell and its matrices are frozen. A 7 km track goes from ~3,100 meshes to ~1,100 (≈550 static batches), with per-frame CPU roughly halved.
