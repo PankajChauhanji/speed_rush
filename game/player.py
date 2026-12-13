@@ -3,6 +3,8 @@ Player model for Speed Rush.
 """
 from dataclasses import dataclass, field
 
+from config import Config
+
 
 @dataclass(slots=True)
 class Player:
@@ -10,8 +12,9 @@ class Player:
     name: str
     sid: str | None
     car_color: str = "#ff2a3c"
-    car_model: str = "roadster"
-    car_decal: str = "stripes"
+    car_model: str = "gt"
+    # finish / rims / rim_color / livery / spoiler (see Config.CAR_STYLE_FIELDS)
+    car_style: dict = field(default_factory=Config.default_car_style)
     grid_slot: int = 0
     connected: bool = True
     disconnected_at: float | None = None
@@ -20,6 +23,8 @@ class Player:
     last_z: float = 0.0
     spectator: bool = False
     stats: dict = field(default_factory=dict)
+    is_bot: bool = False
+    bot_level: str | None = None
 
     # Latest car state reported this race, flushed to the room in batches by
     # the race ticker (sockets/director.py). Never sent in public().
@@ -45,10 +50,12 @@ class Player:
             "name": self.name,
             "car_color": self.car_color,
             "car_model": self.car_model,
-            "car_decal": self.car_decal,
+            "car_style": dict(self.car_style),
             "grid_slot": self.grid_slot,
             "connected": self.connected,
             "finished": self.finished,
             "finish_time_ms": self.finish_time_ms,
             "spectator": self.spectator,
+            "is_bot": self.is_bot,
+            "bot_level": self.bot_level,
         }
