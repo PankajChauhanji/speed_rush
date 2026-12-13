@@ -50,6 +50,14 @@ window.RacePhysics = (function () {
     const carContactUntil = new Map();
     const carLastDz = new Map();
     let clock = 0;
+    // Collision / pickup geometry: shared with the server's bots via config.py
+    const HIT_DX = cfg.obstacle_hit_dx || 2.2;
+    const HIT_DZ = cfg.obstacle_hit_dz || 3.9;
+    const FULL_DX = cfg.obstacle_full_dx || 1.0;
+    const GRAZE_DX = cfg.obstacle_graze_dx || 1.6;
+    const RECHIT_SEC = cfg.obstacle_rechit_sec || 1.0;
+    const PICK_DX = cfg.pickup_dx || 2.0;
+    const PICK_DZ = cfg.pickup_dz || 2.6;
     // Analog steering from the phone's tilt sensor (-1..1, + = left); null = off
     let tiltSteer = null;
 
@@ -72,8 +80,10 @@ window.RacePhysics = (function () {
       tiltSteer = value === null ? null : Math.max(-1, Math.min(1, value));
     }
 
-    function nearMiss(label) {
-      state.nearBurst = 1.3;
+    // burst: a short speed bonus, only for beating another racer. Traffic is
+    // autonomous scenery: it affects a car only by colliding with it.
+    function nearMiss(label, burst) {
+      if (burst) state.nearBurst = 1.3;
       state.stats.near += 1;
       if (callbacks.onNearMiss) callbacks.onNearMiss(label);
     }
@@ -187,15 +197,17 @@ window.RacePhysics = (function () {
         return state;
       }
 
+      // Engine / boost push only up to the current cap (220 km/h, 320 boosted,
+      // limp when out of fuel); above it the car settles back down below.
       if (isBoosting) {
         state.accelerating = true;
-        state.speed += cfg.accel_rate * boostMult * dt;
+        if (state.speed < maxSpeed) state.speed = Math.min(maxSpeed, state.speed + cfg.accel_rate * boostMult * dt);
       } else if (keys.up) {
         state.accelerating = true;
         const speedRatio = Math.min(1, state.speed / Math.max(1, maxSpeed));
         const smoothCurve = 1.0 - 0.35 * speedRatio;
         const draftAccel = state.drafting ? 1.25 : 1.0;
-        state.speed += cfg.accel_rate * smoothCurve * draftAccel * dt;
+        if (state.speed < maxSpeed) state.speed = Math.min(maxSpeed, state.speed + cfg.accel_rate * smoothCurve * draftAccel * dt);
       } else if (keys.down) {
         state.braking = true;
         state.speed -= cfg.brake_rate * dt;
@@ -272,7 +284,7 @@ window.RacePhysics = (function () {
           // Overtake: they were ahead, now behind, passed close at a real speed difference
           if (prevDz !== undefined && prevDz > 0 && dz <= 0 && adx >= 1.95 && adx < 3.3 &&
               state.speed - (rc.v || 0) > 5 && state.speed > 22) {
-            nearMiss("Close overtake!");
+            nearMiss("Close overtake!", true);
           }
           if (Math.abs(dz) > 4.4 || adx > 1.95) continue;
           if ((carContactUntil.get(id) || 0) > clock) continue;
@@ -318,7 +330,7 @@ window.RacePhysics = (function () {
 
         const dx = Math.abs(item.x - state.x);
         if (item.type === "fuel") {
-          if (!collectedIds.has(item.id) && dx < 2.0 && Math.abs(dz) < 2.6) {
+          if (!collectedIds.has(item.id) && dx < PICK_DX && Math.abs(dz) < PICK_DZ) {
             collectedIds.add(item.id);
             state.fuel = Math.min(cfg.fuel_max, state.fuel + cfg.fuel_can_refill);
             state.stats.fuel += 1;
@@ -326,7 +338,7 @@ window.RacePhysics = (function () {
             if (callbacks.onToast) callbacks.onToast("⛽ +" + Math.round(cfg.fuel_can_refill) + "% Fuel!", 1000);
           }
         } else if (item.type === "boost") {
-          if (!collectedIds.has(item.id) && dx < 2.0 && Math.abs(dz) < 2.6) {
+          if (!collectedIds.has(item.id) && dx < PICK_DX && Math.abs(dz) < PICK_DZ) {
             collectedIds.add(item.id);
             if (state.boostCharges < cfg.max_boost_charges) {
               state.boostCharges += 1;
@@ -341,20 +353,20 @@ window.RacePhysics = (function () {
         } else if (item.type === "obstacle") {
           // Near miss: slipped past it within a car's width, at speed, without touching
           if (!nearIds.has(item.id) && !everBumped.has(item.id) && dz < -0.5 && dz > -3 &&
-              dx >= 2.2 && dx < 3.3 && state.speed > 24) {
+              dx >= HIT_DX && dx < 3.3 && state.speed > 24) {
             nearIds.add(item.id);
-            nearMiss("Near miss!");
+            nearMiss("Near miss!", false);
           }
-          if (state.bumpGrace <= 0 && (bumpedUntil.get(item.id) || 0) <= clock && dx < 2.2 && Math.abs(dz) < 3.9) {
-            bumpedUntil.set(item.id, clock + 1.0);
+          if (state.bumpGrace <= 0 && (bumpedUntil.get(item.id) || 0) <= clock && dx < HIT_DX && Math.abs(dz) < HIT_DZ) {
+            bumpedUntil.set(item.id, clock + RECHIT_SEC);
             everBumped.add(item.id);
             state.bumpGrace = cfg.obstacle_grace_sec;
             state.stats.bumps += 1;
 
             // Tiered by how square the hit is: only a full nose-on hit is a
             // crash; clipping a corner costs a little, brushing past almost nothing.
-            const isDirectRearCrash = dx < 1.0 && dz > -1.0;
-            const isGraze = dx >= 1.6;
+            const isDirectRearCrash = dx < FULL_DX && dz > -1.0;
+            const isGraze = dx >= GRAZE_DX;
             if (isDirectRearCrash) {
               // Down to the vehicle's own speed (moving traffic), or a near
               // standstill if it is parked.
