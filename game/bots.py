@@ -69,7 +69,8 @@ class BotDriver:
                 continue
             if dz > ahead:
                 break
-            if abs(item["x"] - lane_x) < 2.3:
+            # A vehicle much faster than us would not be in the way; traffic never is
+            if abs(item["x"] - lane_x) < 2.3 and item.get("v", 0.0) < self.v + 2:
                 return True
         return False
 
@@ -154,8 +155,9 @@ class BotDriver:
                 self.hit_ids.add(item["id"])
                 off = abs(item["x"] - self.x)  # same tiers as players
                 if off < 1.0:
-                    self.v = max(1.5, self.v * Config.OBSTACLE_REAR_CRASH_MULT)
-                    self.slow_left = 1.2
+                    # Full hit: down to the vehicle's own speed (near zero if parked)
+                    self.v = max(1.5, self.v * Config.OBSTACLE_REAR_CRASH_MULT, item.get("v", 0.0) * 0.9)
+                    self.slow_left = 0.6 if item.get("v", 0.0) > 0 else 1.2
                     self.boost_left = 0
                 elif off < 1.6:
                     self.v *= Config.OBSTACLE_SIDESWIPE_MULT
