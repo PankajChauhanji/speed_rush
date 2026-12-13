@@ -39,24 +39,29 @@ class TestRoomAndManager(unittest.TestCase):
         mgr = RoomManager()
         room = mgr.create_room(host_id="u1")
         self.assertEqual(room.track_length, 5000)
-        self.assertEqual(room.time_theme, "cycle")
+        self.assertEqual(room.location, "usa")
 
         p1, _, _ = room.add_or_reattach_player("u1", "Alex", "sid1")
         p2, _, _ = room.add_or_reattach_player("u2", "Sam", "sid2")
         self.assertNotEqual(p1.car_color, p2.car_color)
 
-        self.assertTrue(room.set_car_color("u2", "#10b981"))
-        self.assertTrue(room.set_car_style("u2", model="f1", decal="bolt"))
-        self.assertEqual(p2.car_model, "f1")
-        self.assertEqual(p2.car_decal, "bolt")
+        self.assertTrue(room.set_car_color("u2", "#14532d"))
+        self.assertTrue(room.set_car_style("u2", model="formula", livery="number", rims="mesh", rim_color="gold"))
+        self.assertEqual(p2.car_model, "formula")
+        self.assertEqual(p2.car_style["livery"], "number")
+        self.assertEqual(p2.car_style["rim_color"], "gold")
         self.assertFalse(room.set_car_style("u2", model="tank"))
+        self.assertFalse(room.set_car_style("u2", livery="flames", spoiler="rocket"))
+        self.assertEqual(p2.car_style["spoiler"], "lip")  # junk ignored, default kept
 
         self.assertTrue(room.set_track_preset("1km"))
-        self.assertTrue(room.set_time_theme("cycle"))
+        self.assertTrue(room.set_location("europe"))
+        self.assertFalse(room.set_location("mars"))
 
         payload = room.start_countdown()
-        self.assertEqual(payload["time_theme"], "cycle")
-        self.assertEqual(payload["grid"][1]["car_model"], "f1")
+        self.assertEqual(payload["location"], "europe")
+        self.assertEqual(payload["grid"][1]["car_model"], "formula")
+        self.assertEqual(payload["grid"][1]["car_style"]["rims"], "mesh")
 
         start_ts = room.begin_racing(now=1000.0)
         room.record_finish("u2", stats={"boosts": 3, "fuel": 2, "bumps": 0, "draft_sec": 2.4}, now=start_ts + 32.0)
