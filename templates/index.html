@@ -23,33 +23,57 @@
   <div class="bg-orb orb-1"></div>
   <div class="bg-orb orb-2"></div>
 
-  <main class="card landing-card">
-    <div class="racing-stripe-bar"></div>
-    <div class="brand">
-      <span class="brand-badge">🏎️</span>
-      <h1>Speed <span>Rush</span></h1>
-    </div>
-    <p class="tagline">Choose your roadster or formula racer, share a code, and race friends live.</p>
+  <main class="home">
+    <header class="home-hero">
+      <div class="brand">
+        <span class="brand-badge">🏎️</span>
+        <h1>Speed <span>Rush</span></h1>
+      </div>
+      <p class="tagline">3D arcade racing right in your browser. Build your car, pick a city — USA, India, Africa or Europe — and race computer drivers or your friends.</p>
+    </header>
 
-    <label class="field-label" for="name-input">Racer Name</label>
-    <input id="name-input" class="field" maxlength="20" placeholder="e.g. Alex" autocomplete="off" />
+    <section class="card home-name">
+      <label class="field-label" for="name-input">Your racer name</label>
+      <input id="name-input" class="field" maxlength="20" placeholder="e.g. Alex" autocomplete="off" />
+    </section>
 
-    <button id="create-btn" class="btn btn-primary btn-lg">Create Race Room</button>
+    <section class="home-modes">
+      <article class="card mode-card mode-quick">
+        <div class="mode-icon" aria-hidden="true">🏁</div>
+        <h2>Quick Race</h2>
+        <p>Jump in right now against three computer racers. You can still change your car and the city before the start.</p>
+        <button id="quick-btn" class="btn btn-primary btn-lg" type="button">Start Race</button>
+      </article>
+      <article class="card mode-card mode-friends">
+        <div class="mode-icon" aria-hidden="true">👥</div>
+        <h2>Race with Friends</h2>
+        <p>Create a private room for up to {{ max_players }} racers and share the link on WhatsApp or anywhere else.</p>
+        <button id="create-btn" class="btn btn-accent btn-lg" type="button">Create Race Room</button>
+      </article>
+    </section>
 
-    <div class="divider"><span>or join a friend's room</span></div>
+    <section class="card home-join">
+      <div class="join-text">
+        <h2>Have a room code?</h2>
+        <p>Enter the 4-letter code a friend sent you.</p>
+      </div>
+      <div class="join-row">
+        <input id="code-input" class="field code-field" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Room code" />
+        <button id="join-btn" class="btn btn-secondary" type="button">Join</button>
+      </div>
+    </section>
 
-    <div class="join-row">
-      <input id="code-input" class="field code-field" maxlength="4" placeholder="CODE" autocomplete="off" />
-      <button id="join-btn" class="btn btn-accent">Join</button>
-    </div>
+    <p id="landing-error" class="error home-error" role="alert"></p>
 
-    <p id="landing-error" class="error" role="alert"></p>
-    <button id="install-btn" class="btn btn-install hidden" type="button">📲 Install App</button>
-    <div class="feature-chips">
-      <span>🏁 Up to {{ max_players }} Friends</span>
-      <span>🌅 Dynamic Day-Night</span>
-      <span>⚡ Shared Fuel & Boosts</span>
-    </div>
+    <footer class="home-foot">
+      <div class="feature-chips">
+        <span>🤖 Computer racers</span>
+        <span>🌍 4 world locations</span>
+        <span>🔧 Car garage</span>
+        <span>📱 Phone controls & tilt</span>
+      </div>
+      <button id="install-btn" class="btn btn-install hidden" type="button">📲 Install App</button>
+    </footer>
   </main>
 
   <!-- Manual install steps (iPhone, or browsers without an install prompt) -->
