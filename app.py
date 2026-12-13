@@ -137,9 +137,15 @@ def create_room():
     user_id = str(data.get("user_id") or "").strip()[:64]
     if not user_id:
         return {"error": "missing user_id"}, 400
+    try:
+        bots = max(0, min(5, int(data.get("bots") or 0)))  # Quick Race: room comes with AI racers
+    except (TypeError, ValueError):
+        bots = 0
     with room_manager.lock:
         try:
             room = room_manager.create_room(host_id=user_id)
+            for level in ["easy", "medium", "hard", "medium", "hard"][:bots]:
+                room.add_bot(level)
         except RoomFullError:
             log.warning("create-room refused: server at room cap")
             return {"error": "Server is busy right now. Try again in a minute."}, 503
@@ -160,6 +166,7 @@ def room_status(code: str):
             "state": room.state,
             "players": len(room.players),
             "full": len(room.players) >= Config.MAX_PLAYERS,
+            "host_name": host.name if (host := room.players.get(room.host_id)) else None,
         }, 200
 
 
@@ -176,11 +183,14 @@ def room_page(code: str):
         max_players=Config.MAX_PLAYERS,
         car_colors=Config.CAR_COLORS,
         car_models=Config.CAR_MODELS,
-        car_decals=Config.CAR_DECALS,
+        garage=Config.garage_catalog(),
         track_presets=Config.TRACK_PRESETS,
         default_track_preset=Config.DEFAULT_TRACK_PRESET,
-        time_themes=Config.TIME_THEMES,
-        default_time_theme=Config.DEFAULT_TIME_THEME,
+        locations=Config.LOCATIONS,
+        default_location=Config.DEFAULT_LOCATION,
+        location_scripts={
+            loc: url_for("static", filename=f"js/locations/{loc}.js") for loc in Config.LOCATIONS
+        },
         max_boost_charges=Config.MAX_BOOST_CHARGES,
         allowed_emojis=Config.ALLOWED_EMOJIS,
     )
