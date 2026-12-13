@@ -277,6 +277,33 @@ class TestNetcodeAndCleanup(SocketTestBase):
         self.assertIn("immutable", res.headers["Cache-Control"])
 
 
+class TestLocations(SocketTestBase):
+    def test_host_sets_location_guests_cannot(self):
+        code = self.create_room("host")
+        host, guest = self.connect(), self.connect()
+        self.join(host, code, "host", "Alex")
+        self.join(guest, code, "guest", "Sam")
+        room = room_manager.get_room(code)
+        self.assertEqual(room.location, "usa")
+        host.emit("update_settings", {"location": "india"})
+        self.assertEqual(room.location, "india")
+        guest.emit("update_settings", {"location": "europe"})
+        self.assertEqual(room.location, "india")
+        host.emit("update_settings", {"location": "mars"})
+        self.assertEqual(room.location, "india")
+        host.emit("start_race", {})
+        payload = [e for e in events(guest, "race_countdown")][-1]
+        self.assertEqual(payload["location"], "india")
+
+    def test_room_page_lists_only_location_scripts_not_loads(self):
+        code = self.create_room("host")
+        html = self.http.get(f"/room/{code}").get_data(as_text=True)
+        self.assertIn("locations/usa.js?v=", html)          # URL known to the page...
+        self.assertNotIn('src="/static/js/locations/', html)  # ...but never loaded up-front
+        for loc in ("usa", "india", "africa", "europe"):
+            self.assertEqual(self.http.get(f"/static/js/locations/{loc}.js").status_code, 200)
+
+
 class TestInstallable(SocketTestBase):
     def test_manifest_service_worker_and_icons(self):
         res = self.http.get("/manifest.json")
