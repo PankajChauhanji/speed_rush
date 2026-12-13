@@ -58,6 +58,18 @@ class TestCollisionFeel(unittest.TestCase):
         self.assertTrue(any(e.startswith("near:") for e in self.r["obstacle_near_miss"]["events"]))
         self.assertGreaterEqual(self.r["obstacle_near_miss"]["speedKept"], 0.99)
 
+    def test_traffic_near_miss_gives_no_speed(self):
+        r = self.r["traffic_near_miss_flat_out"]
+        self.assertTrue(any(e.startswith("near:") for e in r["events"]))
+        self.assertLessEqual(r["speedKept"], 1.0 + 1e-6)  # never above top speed
+
+    def test_speed_caps_hold(self):
+        r = self.r["speed_caps"]
+        self.assertAlmostEqual(r["cruiseTop"], Config.BASE_MAX_SPEED, delta=0.01)    # 220 km/h
+        self.assertAlmostEqual(r["boostTop"], Config.BOOST_MAX_SPEED, delta=0.01)    # 320 km/h, even chained
+        self.assertAlmostEqual(r["settled"], Config.BASE_MAX_SPEED, delta=0.01)      # boost wears off
+        self.assertLessEqual(r["limp"], Config.LIMP_MAX_SPEED + 0.01)                # empty tank
+
     def test_door_to_door_does_not_bleed_speed(self):
         r = self.r["car_side_by_side_1s"]
         self.assertGreaterEqual(r["speedKept"], 0.9)
