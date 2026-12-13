@@ -31,14 +31,29 @@
   const leaveBtn = document.getElementById("leave-btn");
   const lobbyError = document.getElementById("lobby-error");
 
-  const modelBtns = Array.from(document.querySelectorAll("#model-picker .pill-btn"));
-  const decalBtns = Array.from(document.querySelectorAll("#decal-picker .pill-btn"));
-  const swatchBtns = Array.from(document.querySelectorAll("#color-swatches .swatch-btn"));
+  const vehicleCards = Array.from(document.querySelectorAll("#vehicle-picker .vehicle-card"));
+  const modifyBtn = document.getElementById("modify-btn");
+  const modifyOverlay = document.getElementById("modify-overlay");
+  const modifyPreviewMount = document.getElementById("modify-preview-mount");
+  const modifyDoneBtn = document.getElementById("modify-done-btn");
+  const modifyModelName = document.getElementById("modify-model-name");
+  const buildSummary = document.getElementById("build-summary");
+  const garageModelTag = document.getElementById("garage-model-tag");
+  const paintNameEl = document.getElementById("paint-name");
 
   const playerCountEl = document.getElementById("player-count");
   const playerListEl = document.getElementById("player-list");
   const trackPresetSelect = document.getElementById("track-preset-select");
-  const timeThemeSelect = document.getElementById("time-theme-select");
+  const botControls = document.getElementById("bot-controls");
+  const soloHint = document.getElementById("solo-hint");
+  document.querySelectorAll(".bot-add").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      socket.emit("add_bot", { code: ROOM_CODE, level: btn.dataset.level });
+    });
+  });
+  const locationCards = Array.from(document.querySelectorAll("#location-picker .location-card"));
+  const locationBlurb = document.getElementById("location-blurb");
+  const LOCATIONS = window.ROOM_BOOT.locations || {};
   const startRaceBtn = document.getElementById("start-race-btn");
   const waitingHostNote = document.getElementById("waiting-host-note");
 
@@ -70,21 +85,55 @@
   const backLobbyBtn = document.getElementById("back-lobby-btn");
 
   const socket = GameSocket.connect();
+  if (!socket) {
+    // The Socket.IO library itself didn't load (network/filter problem):
+    // say so instead of showing a lobby that can never work.
+    const banner = document.getElementById("conn-banner");
+    if (banner) {
+      banner.textContent = "Couldn't load the game. Check your internet and reload the page.";
+      banner.classList.remove("hidden");
+    }
+    return;
+  }
 
   let currentRoom = null;
-  let myColor = "#ff2a3c";
-  let myModel = "roadster";
-  let myDecal = "stripes";
+  const GARAGE = window.ROOM_BOOT.garage || { models: [], colors: [] };
+  function labelOf(list, id, key) {
+    const hit = (list || []).find(function (x) {
+      return (key ? x[key] : x.id) === id;
+    });
+    return hit ? hit.label || hit.name : id;
+  }
+  function raceNumber(uid) {
+    let h = 0;
+    for (let i = 0; i < (uid || "").length; i++) h = (h * 31 + uid.charCodeAt(i)) >>> 0;
+    return 2 + (h % 98);
+  }
+  // The player's car as shown in the garage; synced from the server roster.
+  let myCar = {
+    model: "gt",
+    color: (GARAGE.colors[0] || {}).hex || "#c8102e",
+    style: Object.assign({}, CarModels.DEFAULT_STYLE),
+    number: raceNumber(userId),
+  };
+  let lastLocalCarEdit = -Infinity; // no local edit yet: accept server values at once
   let isSpectator = false;
   let controlsUnlocked = false;
   let rafId = null;
   let lastFrameMs = 0;
 
   // Debug hook (console): window.__sr.stats()
-  window.__sr = { stats: function () { return scene3d ? scene3d.getStats() : null; }, fps: 0 };
+  window.__sr = {
+    stats: function () { return scene3d ? scene3d.getStats() : null; },
+    fps: 0,
+    // Debug: jump the local car to a distance (metres) to inspect scenery.
+    teleport: function (z) { if (physics && physics.state) { physics.state.z = z; physics.state.x = 0; } },
+    pos: function () { return physics ? { x: physics.state.x, z: physics.state.z, v: physics.state.speed } : null; },
+  };
 
   let showroom = LobbyShowroom.create(showroomMount);
-  if (showroom) showroom.setCar(myModel, myColor, myDecal);
+  if (showroom) showroom.setCar(myCar);
+  window.__sr.showroom = showroom; // console/debug: __sr.showroom.setAngle(1.57)
 
   let scene3d = null;
   let physics = null;
@@ -117,7 +166,7 @@
   }
 
   function refreshShowroom() {
-    if (showroom) showroom.setCar(myModel, myColor, myDecal);
+    if (showroom) showroom.setCar(myCar);
   }
 
   function sendEmote(kind, val) {
@@ -131,6 +180,7 @@
     if (leaving || blocked || !socket.connected) return;
     const name = Identity.getName();
     if (!name) {
+      showConn(""); // waiting for the player, not for the network
       nameModal.classList.remove("hidden");
       modalNameInput.focus();
       return;
@@ -265,6 +315,7 @@
     }
     Identity.setName(val);
     modalError.textContent = "";
+    showConn("Joining room…");
     joinNow();
   });
 
@@ -277,6 +328,7 @@
       const isMuted = RaceAudio.toggleMute();
       muteBtn.textContent = isMuted ? "🔇" : "🔊";
       if (!isMuted && controlsUnlocked) RaceAudio.startEngine();
+      if (!isMuted && scene3d && currentRoom) RaceAudio.startAmbience(currentRoom.location);
     });
   }
 
@@ -409,6 +461,186 @@
     // Long-press on the race view must never open the browser's menu.
     raceStage.addEventListener("contextmenu", function (e) {
       e.preventDefault();
+    });
+  }
+
+  // ---- Collision feedback, scaled by severity ----
+  const impactFlash = document.getElementById("impact-flash");
+  function impact(kind, x, z, side, obstacle) {
+    if (!scene3d) return;
+    if (kind === "full") {
+      if (obstacle) RaceAudio.playBump(true);
+      else RaceAudio.playCarBump(true);
+      scene3d.triggerShake(0.95);
+      scene3d.spawnEffect(x, z, "crash");
+      haptic(70);
+      if (impactFlash) {
+        impactFlash.classList.remove("on");
+        void impactFlash.offsetWidth; // restart the animation
+        impactFlash.classList.add("on");
+      }
+    } else if (kind === "side") {
+      if (obstacle) RaceAudio.playBump(false);
+      else RaceAudio.playCarBump(false);
+      scene3d.triggerShake(0.28);
+      scene3d.spawnEffect(x + (side || 0) * 0.9, z, "spark");
+      scene3d.spawnEffect(x + (side || 0) * 0.9, z + 0.8, "spark");
+      haptic(22);
+    } else if (kind === "graze") {
+      RaceAudio.playScrape();
+      scene3d.spawnEffect(x + (side || 0) * 0.9, z, "spark");
+      haptic(8);
+    } else if (kind === "shove") {
+      RaceAudio.playCarBump(false);
+      scene3d.triggerShake(0.2);
+      haptic(15);
+    }
+  }
+
+  // ---- Tilt steering (optional; buttons are the default) ----
+  const Tilt = (function () {
+    const KEY = "speed_rush_steer";
+    let mode = "buttons";
+    try {
+      mode = localStorage.getItem(KEY) === "tilt" ? "tilt" : "buttons";
+    } catch (e) {
+      /* storage blocked */
+    }
+    let raw = null;
+    let neutral = 0;
+    let listening = false;
+    let gotEvent = false;
+    let fellBack = false; // no sensor data this race: buttons shown instead
+
+    function screenAngle() {
+      const a = screen.orientation && typeof screen.orientation.angle === "number"
+        ? screen.orientation.angle
+        : window.orientation || 0;
+      return ((a % 360) + 360) % 360;
+    }
+    // Degrees of "steering wheel" tilt, + = right, whichever way the phone is held.
+    function onOrient(e) {
+      if (e.beta === null || e.gamma === null) return;
+      gotEvent = true;
+      const ang = screenAngle();
+      if (ang === 90) raw = e.beta;
+      else if (ang === 270) raw = -e.beta;
+      else if (ang === 180) raw = -e.gamma;
+      else raw = e.gamma;
+    }
+    function start() {
+      if (!listening) {
+        window.addEventListener("deviceorientation", onOrient);
+        listening = true;
+      }
+      fellBack = false;
+      if (touchControls) touchControls.classList.toggle("tilt-mode", mode === "tilt");
+      // iPhones forget the motion permission on reload: never leave a player
+      // without steering — fall back to the buttons for this race.
+      setTimeout(function () {
+        if (mode === "tilt" && !gotEvent) {
+          fellBack = true;
+          if (touchControls) touchControls.classList.remove("tilt-mode");
+          RaceHUD.showToast("Tilt needs permission: tap 📱 Tilt in the garage. Using buttons now.", 3200);
+        }
+      }, 2000);
+    }
+    function stop() {
+      window.removeEventListener("deviceorientation", onOrient);
+      listening = false;
+      raw = null;
+    }
+    function recenter() {
+      if (raw !== null) neutral = raw;
+    }
+    /* -1..1 for the physics, + = LEFT. Dead zone 3deg, full lock at ~22deg. */
+    function value() {
+      if (raw === null) return 0;
+      const d = raw - neutral;
+      const a = Math.abs(d);
+      if (a < 3) return 0;
+      const m = Math.min(1, (a - 3) / 19);
+      return -Math.sign(d) * Math.pow(m, 1.15);
+    }
+    function requestPermission() {
+      const DOE = window.DeviceOrientationEvent;
+      if (!DOE) return Promise.resolve(false);
+      if (typeof DOE.requestPermission === "function") {
+        return DOE.requestPermission().then(function (r) { return r === "granted"; }).catch(function () { return false; });
+      }
+      return Promise.resolve(true);
+    }
+    function setMode(next) {
+      mode = next;
+      try {
+        localStorage.setItem(KEY, next);
+      } catch (e) {
+        /* storage blocked */
+      }
+      paint();
+    }
+    function paint(note) {
+      document.querySelectorAll("#steer-setting .seg-btn").forEach(function (b) {
+        const on = b.dataset.mode === mode;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      const n = document.getElementById("steer-note");
+      if (n) {
+        n.textContent = note || (mode === "tilt"
+          ? "Hold the phone like a steering wheel. It centres itself at GO; tap ⟲ to recenter."
+          : "");
+      }
+      if (touchControls) touchControls.classList.toggle("tilt-mode", mode === "tilt");
+    }
+    function choose(next) {
+      if (next === "buttons") {
+        stop();
+        setMode("buttons");
+        return;
+      }
+      requestPermission().then(function (ok) {
+        if (!ok) {
+          setMode("buttons");
+          paint("Motion sensor permission was not given, so tilt steering is off.");
+          return;
+        }
+        gotEvent = false;
+        start();
+        setMode("tilt");
+        setTimeout(function () {
+          if (!gotEvent && mode === "tilt") {
+            stop();
+            setMode("buttons");
+            paint("No tilt sensor found on this device — using buttons.");
+          }
+        }, 1800);
+      });
+    }
+    document.querySelectorAll("#steer-setting .seg-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        choose(b.dataset.mode);
+      });
+    });
+    window.addEventListener("orientationchange", function () {
+      setTimeout(recenter, 300);
+    });
+    paint();
+    return {
+      active: function () {
+        return mode === "tilt" && !fellBack && document.body.classList.contains("is-touch");
+      },
+      start: start,
+      recenter: recenter,
+      value: value,
+    };
+  })();
+  const tiltRecenterBtn = document.getElementById("tilt-recenter");
+  if (tiltRecenterBtn) {
+    tiltRecenterBtn.addEventListener("click", function () {
+      Tilt.recenter();
+      haptic(15);
+      RaceHUD.showToast("Steering centred", 800);
     });
   }
 
@@ -567,19 +799,71 @@
     return { refresh: refresh, release: release };
   })();
 
-  copyCodeBtn.addEventListener("click", function () {
-    navigator.clipboard
-      .writeText(window.location.href)
-      .then(function () {
-        copyCodeBtn.textContent = "Copied!";
-        setTimeout(function () {
-          copyCodeBtn.textContent = "Copy Link";
-        }, 1600);
-      })
-      .catch(function () {
-        copyCodeBtn.textContent = ROOM_CODE;
+  // ---- Invite: copy / share / WhatsApp ----
+  // The room link joins directly: someone who opens it is seated with the name
+  // this device already knows, or is asked for one first (name modal).
+  const inviteUrl = window.location.origin + "/room/" + encodeURIComponent(ROOM_CODE);
+  const inviteText = "Race me on Speed Rush! Room code " + ROOM_CODE + " 🏎️";
+  const shareLinkBtn = document.getElementById("share-link-btn");
+  const whatsappBtn = document.getElementById("whatsapp-btn");
+
+  function flash(btn, label) {
+    const span = btn.querySelector("span");
+    const old = span ? span.textContent : "";
+    btn.classList.add("done");
+    if (span) span.textContent = label;
+    setTimeout(function () {
+      btn.classList.remove("done");
+      if (span) span.textContent = old;
+    }, 1600);
+  }
+
+  function copyLink(btn) {
+    const done = function () {
+      flash(btn, "Copied!");
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(inviteUrl).then(done, function () {
+        window.prompt("Copy this room link:", inviteUrl);
       });
+    } else {
+      window.prompt("Copy this room link:", inviteUrl);
+    }
+  }
+
+  copyCodeBtn.addEventListener("click", function () {
+    copyLink(copyCodeBtn);
   });
+  if (shareLinkBtn) {
+    shareLinkBtn.addEventListener("click", function () {
+      if (navigator.share) {
+        navigator.share({ title: "Speed Rush", text: inviteText, url: inviteUrl }).catch(function (e) {
+          if (!e || e.name !== "AbortError") copyLink(shareLinkBtn);
+        });
+      } else {
+        copyLink(shareLinkBtn);
+      }
+    });
+  }
+  if (whatsappBtn) {
+    whatsappBtn.href = "https://wa.me/?text=" + encodeURIComponent(inviteText + "\n" + inviteUrl);
+  }
+
+  // Name prompt for someone arriving from a shared link: say whose room it is.
+  (function describeInvite() {
+    const info = document.getElementById("room-invite-info");
+    if (!info) return;
+    fetch("/api/room/" + encodeURIComponent(ROOM_CODE), { cache: "no-store" })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || !d.exists) return;
+        const who = d.host_name ? d.host_name + " invited you to race" : "You've been invited to race";
+        info.textContent = who + " · " + d.players + "/" + window.ROOM_BOOT.maxPlayers + " racers in the room";
+      })
+      .catch(function () {});
+  })();
 
   leaveBtn.addEventListener("click", leaveRoom);
   if (finishLeaveBtn) finishLeaveBtn.addEventListener("click", leaveRoom);
@@ -629,44 +913,162 @@
   }
 
   // Top Customizer Controls: Model, Decal, Color
-  modelBtns.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      myModel = btn.dataset.model;
-      modelBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
-      refreshShowroom();
-      socket.emit("select_car_style", { code: ROOM_CODE, model: myModel });
+  // ---- Garage: vehicle picker + Modify Car ----
+  function paintGarage() {
+    vehicleCards.forEach(function (card) {
+      const on = card.dataset.model === myCar.model;
+      card.classList.toggle("active", on);
+      card.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    const modelName = labelOf(GARAGE.models, myCar.model);
+    const tag = (GARAGE.models.find(function (m) { return m.id === myCar.model; }) || {}).tag || "";
+    if (garageModelTag) garageModelTag.textContent = tag;
+    if (modifyModelName) modifyModelName.textContent = modelName;
+    const colorName = labelOf(GARAGE.colors, myCar.color, "hex");
+    if (paintNameEl) paintNameEl.textContent = "· " + colorName;
+    document.querySelectorAll("#modify-overlay [data-field]").forEach(function (row) {
+      const field = row.dataset.field;
+      const current = field === "color" ? myCar.color : myCar.style[field];
+      row.querySelectorAll("[data-value]").forEach(function (chip) {
+        chip.classList.toggle("active", chip.dataset.value === current);
+      });
+      if (field === "spoiler") row.classList.toggle("disabled", myCar.model === "formula");
+    });
+    if (buildSummary) {
+      const bits = [
+        colorName + " " + labelOf(GARAGE.finishes, myCar.style.finish),
+        labelOf(GARAGE.rims, myCar.style.rims) + " · " + labelOf(GARAGE.rim_colors, myCar.style.rim_color),
+      ];
+      if (myCar.style.livery !== "none") bits.push(labelOf(GARAGE.liveries, myCar.style.livery));
+      buildSummary.innerHTML = "";
+      const swatch = document.createElement("span");
+      swatch.className = "summary-swatch";
+      swatch.style.background = myCar.color;
+      buildSummary.appendChild(swatch);
+      bits.forEach(function (b) {
+        const chip = document.createElement("span");
+        chip.className = "summary-chip";
+        chip.textContent = b;
+        buildSummary.appendChild(chip);
+      });
+    }
+  }
+
+  // The build is remembered on this device and re-applied in the next room.
+  const CAR_KEY = "speed_rush_car";
+  function saveCar() {
+    try {
+      localStorage.setItem(CAR_KEY, JSON.stringify({ model: myCar.model, color: myCar.color, style: myCar.style }));
+    } catch (e) {
+      /* storage blocked */
+    }
+  }
+  let savedCarApplied = false;
+  function applySavedCar(serverPlayer) {
+    if (savedCarApplied) return;
+    savedCarApplied = true;
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(CAR_KEY) || "null");
+    } catch (e) {
+      saved = null;
+    }
+    if (!saved || !serverPlayer) return;
+    // Show it right away; the server confirms with the next roster update.
+    if (saved.model) myCar.model = saved.model;
+    if (saved.color) myCar.color = saved.color;
+    myCar.style = Object.assign({}, CarModels.DEFAULT_STYLE, saved.style || {});
+    lastLocalCarEdit = performance.now();
+    refreshShowroom();
+    paintGarage();
+    if (saved.color && saved.color !== serverPlayer.car_color) {
+      socket.emit("select_color", { code: ROOM_CODE, color: saved.color });
+    }
+    const payload = Object.assign({}, saved.style || {}, { model: saved.model });
+    socket.emit("select_car_style", Object.assign({ code: ROOM_CODE }, payload));
+  }
+
+  function editCar(changes, payload, event) {
+    if (changes.model) myCar.model = changes.model;
+    if (changes.color) myCar.color = changes.color;
+    if (changes.style) myCar.style = Object.assign({}, myCar.style, changes.style);
+    lastLocalCarEdit = performance.now();
+    saveCar();
+    refreshShowroom();
+    paintGarage();
+    socket.emit(event || "select_car_style", Object.assign({ code: ROOM_CODE }, payload));
+  }
+
+  vehicleCards.forEach(function (card) {
+    card.addEventListener("click", function () {
+      if (card.dataset.model === myCar.model) return;
+      editCar({ model: card.dataset.model }, { model: card.dataset.model });
     });
   });
 
-  decalBtns.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      myDecal = btn.dataset.decal;
-      decalBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
-      refreshShowroom();
-      socket.emit("select_car_style", { code: ROOM_CODE, decal: myDecal });
+  document.querySelectorAll("#modify-overlay [data-field]").forEach(function (row) {
+    const field = row.dataset.field;
+    row.addEventListener("click", function (e) {
+      const chip = e.target.closest("[data-value]");
+      if (!chip || row.classList.contains("disabled")) return;
+      const value = chip.dataset.value;
+      if (field === "color") {
+        if (value !== myCar.color) editCar({ color: value }, { color: value }, "select_color");
+      } else if (value !== myCar.style[field]) {
+        const change = {};
+        change[field] = value;
+        editCar({ style: change }, change);
+      }
     });
   });
 
-  swatchBtns.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      myColor = btn.dataset.color;
-      swatchBtns.forEach(function (b) { b.classList.toggle("selected", b === btn); });
-      refreshShowroom();
-      socket.emit("select_color", { code: ROOM_CODE, color: myColor });
+  document.querySelectorAll(".modify-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      document.querySelectorAll(".modify-tab").forEach(function (t) {
+        t.classList.toggle("active", t === tab);
+      });
+      document.querySelectorAll(".modify-section").forEach(function (sec) {
+        sec.classList.toggle("hidden", sec.dataset.tab !== tab.dataset.tab);
+      });
     });
   });
+
+  function openModify() {
+    if (!modifyOverlay) return;
+    modifyOverlay.classList.remove("hidden");
+    document.body.classList.add("modal-open");
+    if (showroom) {
+      showroom.moveTo(modifyPreviewMount);
+      showroom.resume();
+    }
+    paintGarage();
+  }
+  function closeModify() {
+    if (!modifyOverlay || modifyOverlay.classList.contains("hidden")) return;
+    modifyOverlay.classList.add("hidden");
+    document.body.classList.remove("modal-open");
+    if (showroom) showroom.moveTo(showroomMount);
+  }
+  if (modifyBtn) modifyBtn.addEventListener("click", openModify);
+  if (modifyDoneBtn) modifyDoneBtn.addEventListener("click", closeModify);
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && modifyOverlay && !modifyOverlay.classList.contains("hidden")) closeModify();
+  });
+  paintGarage();
 
   trackPresetSelect.addEventListener("change", function () {
     if (!isHost()) return;
     socket.emit("update_settings", { code: ROOM_CODE, track_preset: trackPresetSelect.value });
   });
 
-  if (timeThemeSelect) {
-    timeThemeSelect.addEventListener("change", function () {
-      if (!isHost()) return;
-      socket.emit("update_settings", { code: ROOM_CODE, time_theme: timeThemeSelect.value });
+  locationCards.forEach(function (card) {
+    card.addEventListener("click", function () {
+      if (!isHost() || (currentRoom && currentRoom.location === card.dataset.location)) return;
+      // Start downloading that location's scenery right away.
+      SceneryKit.load(card.dataset.location).catch(function () {});
+      socket.emit("update_settings", { code: ROOM_CODE, location: card.dataset.location });
     });
-  }
+  });
 
   startRaceBtn.addEventListener("click", function () {
     lobbyError.textContent = "";
@@ -717,15 +1119,29 @@
     playerCountEl.textContent = String(room.players.length);
     trackPresetSelect.value = room.track_preset;
     trackPresetSelect.disabled = !isHost();
-    if (timeThemeSelect) {
-      timeThemeSelect.value = room.time_theme || "cycle";
-      timeThemeSelect.disabled = !isHost();
-    }
+    const loc = room.location || "usa";
+    locationCards.forEach(function (card) {
+      const on = card.dataset.location === loc;
+      card.classList.toggle("active", on);
+      card.setAttribute("aria-checked", on ? "true" : "false");
+      card.disabled = !isHost();
+    });
+    if (locationBlurb && LOCATIONS[loc]) locationBlurb.textContent = LOCATIONS[loc].blurb;
+    // Preload only the chosen location's scenery (others are never fetched).
+    if (window.SceneryKit) SceneryKit.load(loc).catch(function () {});
 
     startRaceBtn.classList.toggle("hidden", !isHost());
     waitingHostNote.classList.toggle("hidden", isHost());
     finishHostActions.classList.toggle("hidden", !isHost());
     finishGuestNote.classList.toggle("hidden", isHost());
+
+    const lobbyish = room.state === "LOBBY" || room.state === "FINISHED";
+    if (botControls) botControls.classList.toggle("hidden", !isHost() || !lobbyish);
+    const humans = room.players.filter(function (p) { return !p.is_bot; }).length;
+    if (soloHint) soloHint.classList.toggle("hidden", !(humans === 1 && room.players.length === 1));
+    document.querySelectorAll(".bot-add").forEach(function (b) {
+      b.disabled = room.players.length >= window.ROOM_BOOT.maxPlayers;
+    });
 
     playerListEl.innerHTML = "";
     room.players.forEach(function (p) {
@@ -740,13 +1156,26 @@
       const nameSpan = document.createElement("span");
       nameSpan.textContent = p.name;
       const modelTag = document.createElement("span");
-      modelTag.className = "model-tag";
-      modelTag.textContent = p.car_model === "f1" ? "Formula" : "Roadster";
+      modelTag.className = "model-tag" + (p.is_bot ? " bot-tag" : "");
+      modelTag.textContent = p.is_bot
+        ? "🤖 " + (p.bot_level || "medium").replace(/^./, function (c) { return c.toUpperCase(); })
+        : labelOf(GARAGE.models, p.car_model);
       left.appendChild(dot);
       left.appendChild(nameSpan);
       left.appendChild(modelTag);
 
       const right = document.createElement("div");
+      if (p.is_bot && isHost() && (room.state === "LOBBY" || room.state === "FINISHED")) {
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "bot-remove";
+        rm.title = "Remove " + p.name;
+        rm.textContent = "✕";
+        rm.addEventListener("click", function () {
+          socket.emit("remove_bot", { code: ROOM_CODE, user_id: p.user_id });
+        });
+        right.appendChild(rm);
+      }
       if (p.user_id === room.host_id) {
         const b = document.createElement("span");
         b.className = "badge-host";
@@ -760,13 +1189,15 @@
         y.style.marginLeft = "6px";
         right.appendChild(y);
 
-        myColor = p.car_color;
-        myModel = p.car_model || "roadster";
-        myDecal = p.car_decal || "stripes";
-        swatchBtns.forEach(function (btn) { btn.classList.toggle("selected", btn.dataset.color === myColor); });
-        modelBtns.forEach(function (btn) { btn.classList.toggle("active", btn.dataset.model === myModel); });
-        decalBtns.forEach(function (btn) { btn.classList.toggle("active", btn.dataset.decal === myDecal); });
-        refreshShowroom();
+        // Server truth, except right after a local edit (an older roster
+        // update may still be in flight and must not flicker the choice back).
+        if (performance.now() - lastLocalCarEdit > 900) {
+          myCar.color = p.car_color;
+          myCar.model = p.car_model || "gt";
+          myCar.style = Object.assign({}, CarModels.DEFAULT_STYLE, p.car_style || {});
+          refreshShowroom();
+          paintGarage();
+        }
       }
 
       li.appendChild(left);
@@ -776,6 +1207,7 @@
 
     if (room.state === "LOBBY") {
       teardownRace();
+      pendingRace = null;
       Orientation.release(); // lobby is usable upright again
       resultsShownGen = null;
       lobbyView.classList.remove("hidden");
@@ -811,6 +1243,7 @@
     }
     clearVictoryTimer();
     pendingResults = null;
+    RaceAudio.stopAmbience();
     RaceAudio.stopEngine();
     if (physics) {
       physics.destroy();
@@ -835,12 +1268,38 @@
     Orientation.refresh();
   }
 
+  // The race needs its location's scenery module. It is normally preloaded
+  // from the lobby; if not, wait for it (the 3-second countdown covers it).
+  let pendingRace = null;
+  function startRace(payload, alreadyRacing) {
+    const loc = payload.location || "usa";
+    if (window.SceneryKit && !SceneryKit.get(loc)) {
+      pendingRace = { payload: payload, racing: !!alreadyRacing };
+      const meta = LOCATIONS[loc];
+      showConn("Loading " + (meta ? meta.title : "track") + "…");
+      SceneryKit.load(loc)
+        .catch(function (e) {
+          console.warn(e); // falls back to a plain landscape
+        })
+        .then(function () {
+          if (!pendingRace || pendingRace.payload.race_gen !== payload.race_gen) return;
+          const p = pendingRace;
+          pendingRace = null;
+          showConn("");
+          launchRaceStage(p.payload, p.racing);
+        });
+      return;
+    }
+    launchRaceStage(payload, alreadyRacing);
+  }
+
   function launchRaceStage(payload, alreadyRacing) {
     teardownRace();
     activeRaceGen = payload.race_gen;
     resultsShownGen = null;
     RaceHUD.resetCache();
     releaseAllTouch();
+    closeModify();
     if (showroom) showroom.pause();
     finishOverlay.classList.add("hidden");
     lobbyView.classList.add("hidden");
@@ -867,7 +1326,7 @@
       canvasMount,
       activeTrackLength,
       activeTrackCurve,
-      payload.time_theme || "cycle",
+      payload.location || "usa",
       payload.items,
       payload.grid,
       userId
@@ -895,9 +1354,16 @@
             RaceAudio.playBoostIgnite();
             scene3d.triggerShake(0.32);
           },
-          onBump: function (x, z, isDirectCrash) {
-            RaceAudio.playBump(isDirectCrash);
-            scene3d.spawnEffect(x, z, isDirectCrash ? "crash" : "bump");
+          // Effects scale with how hard the hit was (physics reports the kind).
+          onBump: function (x, z, isDirectCrash, kind) {
+            impact(kind || (isDirectCrash ? "full" : "side"), x, z, 0, true);
+          },
+          onCarBump: function (x, z, kind, heavy, side) {
+            impact(kind === "full" && !heavy ? "side" : kind, x, z, side, false);
+          },
+          onNearMiss: function (label) {
+            RaceAudio.playNearMiss();
+            RaceHUD.showToast("😮 " + label + " +speed", 900);
           },
           onHorn: function () {
             sendEmote("horn", "📯");
@@ -938,6 +1404,11 @@
     lastFrameMs = performance.now();
     rafId = requestAnimationFrame(raceLoop);
     Orientation.refresh();
+    RaceAudio.startAmbience(payload.location || "usa");
+    if (Tilt.active()) {
+      Tilt.start();
+      Tilt.recenter();
+    }
   }
 
   function raceLoop(nowMs) {
@@ -970,7 +1441,7 @@
             0,
             sample.yaw * 4
           );
-          remotePositions.push({ x: sample.x, z: sample.z });
+          remotePositions.push({ id: p.user_id, x: sample.x, z: sample.z, v: sample.v });
           if (sample.z > leadZ) {
             leadZ = sample.z;
             leadX = sample.x;
@@ -980,6 +1451,7 @@
     }
 
     if (physics && !isSpectator) {
+      physics.setTilt(Tilt.active() ? Tilt.value() : null);
       const st = physics.step(dt, controlsUnlocked, remotePositions);
       scene3d.updateCar(
         userId,
@@ -1001,9 +1473,10 @@
         netSync.maybeSendLocal(nowMs, st);
         RaceAudio.updateEngine(
           st.speed,
-          activePhysicsCfg ? activePhysicsCfg.base_max_speed : 36,
+          activePhysicsCfg ? activePhysicsCfg.base_max_speed : 44,
           st.boostTimer > 0,
-          st.drafting
+          st.drafting,
+          { accelerating: st.accelerating, braking: st.braking, drifting: st.driftingHard }
         );
       }
 
@@ -1107,9 +1580,25 @@
   }
 
   // ---------- Socket.IO Events ----------
+  // Until the server confirms our seat, the page says what it is doing: a lobby
+  // that silently never connected is exactly what looked like "I'm in the
+  // room at 0/8 but nobody can see me".
+  showConn("Connecting to game server…");
+  let connectFailures = 0;
+  setTimeout(function () {
+    if (!joined && !leaving && !blocked) showConn("Still connecting… check your internet connection. Retrying.");
+  }, 8000);
+  socket.on("connect_error", function () {
+    connectFailures++;
+    if (!leaving && !blocked && connectFailures >= 3) {
+      showConn("Can't reach the game server. Retrying… (check your internet connection)");
+    }
+  });
+
   socket.on("connect", function () {
     connDot.className = "conn-dot ok";
-    showConn("");
+    connectFailures = 0;
+    showConn("Joining room…");
     joined = false;
     syncInFlight = false;
     joinNow();
@@ -1173,6 +1662,7 @@
     startHeartbeat();
 
     currentRoom = data.room;
+    if (data.room.state === "LOBBY" || data.room.state === "FINISHED") applySavedCar(data.you);
     const race = data.active_race;
     if (race) {
       if (race.race_gen === activeRaceGen && scene3d) {
@@ -1183,7 +1673,7 @@
           if (!isSpectator) RaceAudio.startEngine();
         }
       } else {
-        launchRaceStage(race, race.state === "RACING");
+        startRace(race, race.state === "RACING");
       }
     }
     if (!race && data.room.state === "FINISHED" && data.last_results && resultsShownGen !== data.room.race_gen) {
@@ -1203,10 +1693,14 @@
 
   socket.on("race_countdown", function (payload) {
     if (leaving || blocked) return;
-    launchRaceStage(payload, false);
+    startRace(payload, false);
   });
 
   socket.on("race_go", function (data) {
+    if (pendingRace && data && data.race_gen === pendingRace.payload.race_gen) {
+      pendingRace.racing = true; // still loading scenery: start unlocked
+      return;
+    }
     if (!scene3d || (data && data.race_gen !== activeRaceGen)) return;
     controlsUnlocked = true;
     if (countdownInterval) {
@@ -1215,6 +1709,7 @@
     }
     RaceAudio.playCountdown(true);
     if (!isSpectator) RaceAudio.startEngine();
+    if (Tilt.active()) Tilt.recenter(); // straight-ahead = how the phone is held at GO
     countdownText.textContent = "GO!";
     countdownOverlay.classList.remove("hidden");
     setTimeout(function () {
