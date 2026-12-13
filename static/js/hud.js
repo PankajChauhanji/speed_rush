@@ -23,7 +23,7 @@ window.RaceHUD = (function () {
   const speedEl = document.getElementById("hud-speed");
   const speedArc = document.getElementById("hud-speed-arc");
   const speedoEl = document.getElementById("hud-speedo");
-  const SPEEDO_MAX_KMH = 300;
+  const SPEEDO_MAX_KMH = 350; // boost tops out at 320 (+ slipstream)
 
   // Speedometer dial: a tick every 25 km/h, labelled every 100. The arc runs
   // 270 degrees clockwise from bottom-left (135 deg) to bottom-right (405 deg).
