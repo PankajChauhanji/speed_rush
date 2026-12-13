@@ -117,9 +117,38 @@ def register(socketio) -> None:
         room, player = _seated()
         if not player or room.state not in ("LOBBY", "FINISHED"):
             return
-        model = (data.get("model") or "").strip().lower() or None
-        decal = (data.get("decal") or "").strip().lower() or None
-        if room.set_car_style(player.user_id, model=model, decal=decal):
+        model = str(data.get("model") or "").strip().lower() or None
+        style = {
+            key: str(data.get(key) or "").strip().lower()
+            for key in Config.CAR_STYLE_FIELDS
+            if key in data
+        }
+        if room.set_car_style(player.user_id, model=model, **style):
+            broadcast_room(socketio, room)
+
+    @socketio.on("add_bot")
+    @locked
+    def handle_add_bot(data=None):
+        data = data if isinstance(data, dict) else {}
+        room, player = _seated()
+        if not player:
+            return
+        if room.host_id != player.user_id:
+            return room_error("Only the host can add computer racers.", "not_host")
+        bot, err = room.add_bot(str(data.get("level") or "").strip().lower())
+        if err:
+            return room_error(err, "bot_refused")
+        log.info("room %s: bot %s (%s) added", room.code, bot.name, bot.bot_level)
+        broadcast_room(socketio, room)
+
+    @socketio.on("remove_bot")
+    @locked
+    def handle_remove_bot(data=None):
+        data = data if isinstance(data, dict) else {}
+        room, player = _seated()
+        if not player or room.host_id != player.user_id:
+            return
+        if room.remove_bot(str(data.get("user_id") or "")):
             broadcast_room(socketio, room)
 
     @socketio.on("update_settings")
@@ -135,8 +164,8 @@ def register(socketio) -> None:
         changed = False
         if "track_preset" in data:
             changed |= room.set_track_preset((data.get("track_preset") or "").strip().lower())
-        if "time_theme" in data:
-            changed |= room.set_time_theme((data.get("time_theme") or "").strip().lower())
+        if "location" in data:
+            changed |= room.set_location(str(data.get("location") or "").strip().lower())
         if changed:
             broadcast_room(socketio, room)
 
@@ -205,8 +234,8 @@ def register(socketio) -> None:
             return {"ok": True}  # a newer socket owns this seat; leave it alone
         room.remove_player(user_id)
         log.info("player %s left room %s [%d left]", user_id, code, len(room.players))
-        if not room.players:
-            room_manager.delete_room(code)
+        if not room.humans():
+            room_manager.delete_room(code)  # only bots left: close the room
             log.info("room %s closed (last player left)", code)
             return {"ok": True}
         after_roster_change(socketio, room)
