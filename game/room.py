@@ -10,6 +10,7 @@ Identity rules that keep a room consistent:
   * Only the player's *current* sid can mark them disconnected, so a late
     disconnect from an old socket never knocks a reconnected player offline.
 """
+import logging
 import math
 import random
 import time
@@ -18,6 +19,8 @@ from config import Config
 from . import bots as botlib
 from .player import Player
 from .track import generate_track_items, traffic_positions
+
+log = logging.getLogger("speed_rush.room")
 
 
 RACE_STATES = ("COUNTDOWN", "RACING")
@@ -108,31 +111,67 @@ class Room:
         del self.players[user_id]
         return True
 
-    def step_bots(self, dt: float) -> list[dict]:
-        """Drive every bot one tick. Returns finish infos for bots that crossed the line."""
+    def _traffic_now(self, elapsed: float) -> list[dict]:
+        """Every road vehicle where it is right now, sorted by z (never raises)."""
+        try:
+            pos = traffic_positions(self._bot_obstacles, elapsed)
+            traffic = [{"id": o["id"], "x": o["x"], "z": pos[o["id"]][0], "v": pos[o["id"]][1]}
+                       for o in self._bot_obstacles]
+        except Exception:  # never let traffic stop the race: treat it as standing still
+            log.exception("room %s: traffic positions failed", self.code)
+            traffic = []
+            for o in self._bot_obstacles:
+                try:
+                    traffic.append({"id": o["id"], "x": float(o["x"]), "z": float(o["z"]), "v": 0.0})
+                except (KeyError, TypeError, ValueError):
+                    continue
+        traffic.sort(key=lambda o: o["z"])
+        return traffic
+
+    def _racer_cars(self, now: float) -> list[dict]:
+        """Every racer on track as {"id","x","z","v"}; humans extrapolated to ``now``."""
+        cars = []
+        for p in self.players.values():
+            if p.spectator or p.net_state is None:
+                continue
+            x, z, v = p.net_state[0], p.net_state[1], p.net_state[2]
+            if not p.is_bot and p.last_state_at:
+                z += v * min(0.25, max(0.0, now - p.last_state_at))  # their packet is a little old
+            cars.append({"id": p.user_id, "x": x, "z": z, "v": v})
+        return cars
+
+    def step_bots(self, dt: float, now: float | None = None) -> list[dict]:
+        """Drive every bot one tick. Returns finish infos for bots that crossed the line.
+
+        Bots see exactly what a player sees: the same moving traffic, their own
+        fuel/boost cans and every other racer. One failing bot is logged and
+        skipped for this tick; it never stops the others.
+        """
         if self.state != "RACING" or not self.bot_drivers:
             return []
-        live_humans = [p for p in self.players.values() if not p.is_bot and not p.spectator and not p.finished]
-        lead = max((p.last_z for p in live_humans), default=None)
-        # Moving traffic: where each vehicle is right now (same formula as clients)
-        elapsed = time.time() - (self.race_start_ts or time.time())
-        pos = traffic_positions(self._bot_obstacles, elapsed)
-        traffic = sorted(
-            ({"id": o["id"], "x": o["x"], "z": pos[o["id"]][0], "v": pos[o["id"]][1]} for o in self._bot_obstacles),
-            key=lambda o: o["z"],
-        )
+        now = now if now is not None else time.time()
+        traffic = self._traffic_now(now - (self.race_start_ts if self.race_start_ts is not None else now))
+        traffic_z = [o["z"] for o in traffic]
+        cars = self._racer_cars(now)
         finished = []
-        for uid, drv in self.bot_drivers.items():
+        for uid, drv in list(self.bot_drivers.items()):
             p = self.players.get(uid)
-            if p is None:
+            if p is None or p.spectator:
                 continue
-            drv.step(dt, 0.0, traffic, self._bot_pickups, lead, self.track_length)
+            try:
+                others = [c for c in cars if c["id"] != uid]
+                drv.step(dt, traffic, traffic_z, self._bot_pickups, others, self.track_length)
+                if not all(math.isfinite(val) for val in (drv.x, drv.z, drv.v)):
+                    raise ValueError("non-finite bot state")
+            except Exception:
+                log.exception("room %s: bot %s failed this tick", self.code, p.name)
+                continue
             if not p.finished:
                 p.last_z = drv.z
             p.net_state = drv.net_state()
             p.net_dirty = True
             if drv.finished and not p.finished:
-                info = self.record_finish(uid, stats={})
+                info = self.record_finish(uid, stats=dict(drv.stats), now=now)
                 if info:
                     finished.append(info)
         return finished
@@ -270,9 +309,10 @@ class Room:
             return None
         # A racer who dropped is still in the race until the sweeper removes
         # them after DISCONNECT_GRACE, so a refresh never cancels a race.
-        # Only humans decide: a race never waits for (or ends because of) bots.
-        racers = [p for p in self.players.values() if not p.spectator and not p.is_bot]
-        if not racers:
+        # Bots race like everyone else (the race waits for them to finish, up
+        # to the finish grace), but a room with no humans left has no audience.
+        racers = [p for p in self.players.values() if not p.spectator]
+        if not any(not p.is_bot for p in racers):
             if self.state == "RACING" and self.finish_order:
                 return "finish"
             return "lobby"
@@ -330,10 +370,8 @@ class Room:
         self.track_seed = random.randint(1000, 999_999)
         self.track_items = generate_track_items(self.track_length, self.track_seed)
 
-        # Bots line up at the front: the humans have someone to chase.
-        active_players = sorted(
-            (p for p in self.players.values() if p.connected), key=lambda p: (not p.is_bot,)
-        )
+        # Grid in join order: bots get no special place, like any other racer.
+        active_players = [p for p in self.players.values() if p.connected]
         for p in self.players.values():
             if not p.connected:
                 # Offline at the start: not on the grid, never a DNF row.
@@ -371,7 +409,8 @@ class Room:
                     p.bot_level or botlib.DEFAULT_LEVEL, g["x"], g["z"], hash((self.track_seed, p.user_id)) & 0xFFFFFFFF
                 )
         self._bot_obstacles = [i for i in self.track_items if i["type"] == "obstacle"]
-        self._bot_pickups = [i for i in self.track_items if i["type"] in ("fuel", "boost")]
+        self._bot_pickups = sorted((i for i in self.track_items if i["type"] in ("fuel", "boost")),
+                                   key=lambda i: i["z"])
 
         return {
             "race_gen": self.race_gen,
@@ -406,7 +445,7 @@ class Room:
             return None
 
         now = now if now is not None else time.time()
-        elapsed_ms = int(max(0.0, (now - (self.race_start_ts or now)) * 1000.0))
+        elapsed_ms = int(max(0.0, (now - (self.race_start_ts if self.race_start_ts is not None else now)) * 1000.0))
 
         min_possible_ms = int((self.track_length / (Config.BOOST_MAX_SPEED * 1.15)) * 1000.0)
         if elapsed_ms < min_possible_ms:
@@ -604,7 +643,7 @@ class Room:
             "location": self.location,
             "items": self.track_items,
             "physics": Config.physics_payload(),
-            "elapsed_ms": int((time.time() - self.race_start_ts) * 1000) if self.race_start_ts else 0,
+            "elapsed_ms": int((time.time() - self.race_start_ts) * 1000) if self.race_start_ts is not None else 0,
             "grid": [
                 {
                     "slot": p.grid_slot,
