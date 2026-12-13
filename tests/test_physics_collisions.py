@@ -34,6 +34,11 @@ class TestCollisionFeel(unittest.TestCase):
         self.assertLess(self.r["obstacle_full"]["speedKept"], 0.2)
         self.assertIn("obstacle:full", self.r["obstacle_full"]["events"])
 
+    def test_rear_ending_traffic_drops_to_its_speed(self):
+        r = self.r["traffic_full"]
+        self.assertAlmostEqual(r["speedKept"] * 40, 12 * 0.9, delta=0.6)  # ~54 km/h, not a standstill
+        self.assertIn("obstacle:full", r["events"])
+
     def test_side_and_partial_contact_keep_speed(self):
         for name in ("car_side_contact", "car_partial", "obstacle_clip"):
             r = self.r[name]
