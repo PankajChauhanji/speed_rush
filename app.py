@@ -126,6 +126,27 @@ director.start_sweeper(socketio)
 director.start_race_ticker(socketio)
 
 
+def missing_static_files() -> list[str]:
+    """Static files the pages reference that are not on disk.
+
+    Files are copied to the server by hand, so a forgotten new file is the most
+    likely deploy problem; it is logged loudly at startup instead of turning
+    into a race where nothing moves.
+    """
+    wanted = set()
+    tpl_dir = os.path.join(app.root_path, "templates")
+    for name in os.listdir(tpl_dir):
+        if name.endswith(".html"):
+            with open(os.path.join(tpl_dir, name), encoding="utf-8") as fh:
+                wanted.update(re.findall(r"filename=['\"]([^'\"]+)['\"]", fh.read()))
+    wanted.update(f"js/locations/{loc}.js" for loc in Config.LOCATIONS)
+    return sorted(f for f in wanted if not os.path.isfile(os.path.join(app.static_folder, f)))
+
+
+for _missing in missing_static_files():
+    log.error("MISSING static file static/%s - upload it, the game needs it", _missing)
+
+
 @app.route("/")
 def index():
     return render_template("index.html", max_players=Config.MAX_PLAYERS)
