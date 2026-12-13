@@ -138,6 +138,7 @@ The host picks a location in the lobby (it replaces the old time-of-day themes):
   | Shoved from behind | +3% | small push forward |
   | Full hit on a parked vehicle | ~8% | crash |
   | Clipping / brushing a parked vehicle | 90% / 98% | sparks, small push |
+- **Moving traffic**: road vehicles (sedans, vans, box trucks) drive forward in their lane at a random 40–80 km/h each, queueing 10 m behind a slower vehicle in the same lane. Their position is a pure function of race time (`game/track.py:traffic_positions`, mirrored in `static/js/traffic.js`; `tests/test_traffic.py` checks both give identical positions), so every player and every bot sees each vehicle in the same place. Bright red tail lights with a glow (unaffected by fog) keep them visible at speed. Rear-ending a moving vehicle drops you to its speed; parked vehicles still stop you. All traffic is drawn with 9 instanced draw calls.
 - Near misses and close overtakes give a short speed burst and count toward the 😮 Daredevil award.
 - **Home page**: Quick Race (a room pre-filled with Easy/Medium/Hard bots) or Race with Friends (private room), plus join-by-code.
 - **Sound** (`static/js/audio.js`, all procedural): 6-gear engine with shift chirps and turbo whine, wind and tyre screech, car-contact and near-miss effects, and per-location ambience (city horns, Indian birds and traffic, desert wind and insects, Alpine wind and a church bell).
