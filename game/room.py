@@ -615,17 +615,25 @@ class Room:
         player.net_dirty = True
         return True
 
-    def take_net_batch(self) -> list[list]:
+    def take_net_batch(self, now: float | None = None) -> list[list]:
         """Pop every racer state reported since the last tick.
 
         Rows are keyed by grid slot (a small int every client already knows
         from the race grid) instead of the 34-char user_id: ~40% less traffic
         on the hottest packet in the game.
+
+        With ``now``, a human's row is moved to that moment (their report can
+        be up to ~50 ms old), so every row in the packet is for the same time
+        as the packet's timestamp; bots are already computed for ``now``.
         """
         batch = []
         for p in self.players.values():
             if p.net_dirty and p.net_state is not None:
-                batch.append([p.grid_slot, *p.net_state])
+                row = [p.grid_slot, *p.net_state]
+                if now is not None and not p.is_bot and p.last_state_at:
+                    age = min(0.15, max(0.0, now - p.last_state_at))
+                    row[2] = round(row[2] + row[3] * age, 2)
+                batch.append(row)
                 p.net_dirty = False
         return batch
 
