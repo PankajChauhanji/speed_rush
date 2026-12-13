@@ -44,7 +44,8 @@ window.StaticBatch = (function () {
   function attrKey(geo) {
     if (!geo.attributes.position || !geo.attributes.normal) return null;
     if (geo.morphAttributes && Object.keys(geo.morphAttributes).length) return null;
-    return geo.attributes.uv ? "pnu" : "pn";
+    // Vertex colours must survive merging (multi-colour props use them).
+    return "pn" + (geo.attributes.uv ? "u" : "") + (geo.attributes.color ? "c" : "");
   }
 
   function hasNoBatchAncestor(obj, root) {
@@ -60,7 +61,7 @@ window.StaticBatch = (function () {
     this.array = null;
   }
 
-  function mergeInto(entries, withUv) {
+  function mergeInto(entries, withUv, withColor) {
     let vCount = 0;
     let iCount = 0;
     entries.forEach(function (e) {
@@ -71,6 +72,7 @@ window.StaticBatch = (function () {
     const pos = new Float32Array(vCount * 3);
     const nor = new Float32Array(vCount * 3);
     const uv = withUv ? new Float32Array(vCount * 2) : null;
+    const col = withColor ? new Float32Array(vCount * 3) : null;
     const IndexArray = vCount > 65535 ? Uint32Array : Uint16Array;
     const idx = new IndexArray(iCount);
 
@@ -100,6 +102,14 @@ window.StaticBatch = (function () {
           uv[(vo + i) * 2 + 1] = u.getY(i);
         }
       }
+      if (col) {
+        const c = g.attributes.color;
+        for (let i = 0; i < p.count; i++) {
+          col[(vo + i) * 3] = c.getX(i);
+          col[(vo + i) * 3 + 1] = c.getY(i);
+          col[(vo + i) * 3 + 2] = c.getZ(i);
+        }
+      }
       const flip = e.matrix.determinant() < 0; // mirrored: keep faces outward
       const src = g.index;
       const n3 = src ? src.count : p.count;
@@ -118,6 +128,7 @@ window.StaticBatch = (function () {
     out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
     if (uv) out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    if (col) out.setAttribute("color", new THREE.BufferAttribute(col, 3));
     out.setIndex(new THREE.BufferAttribute(idx, 1));
     out.computeBoundingSphere();
     out.computeBoundingBox();
@@ -155,7 +166,7 @@ window.StaticBatch = (function () {
       const key = materialKey(obj.material, live) + "#" + ak + "#" + cellKey;
       let b = buckets.get(key);
       if (!b) {
-        b = { material: obj.material, uv: ak === "pnu", entries: [] };
+        b = { material: obj.material, uv: ak.indexOf("u") >= 0, color: ak.indexOf("c") >= 0, entries: [] };
         buckets.set(key, b);
       }
       b.entries.push({ obj: obj, geo: obj.geometry, matrix: matrix });
@@ -167,7 +178,7 @@ window.StaticBatch = (function () {
         after++;
         return; // nothing to gain
       }
-      const merged = new THREE.Mesh(mergeInto(b.entries, b.uv), b.material);
+      const merged = new THREE.Mesh(mergeInto(b.entries, b.uv, b.color), b.material);
       merged.name = "static-batch";
       b.entries.forEach(function (e) {
         if (e.obj.parent) e.obj.parent.remove(e.obj);
@@ -183,7 +194,7 @@ window.StaticBatch = (function () {
   function pruneEmptyGroups(root) {
     const empty = [];
     root.traverse(function (o) {
-      if (o !== root && !o.isMesh && !o.isLight && !o.isSprite && o.children.length === 0) empty.push(o);
+      if (o !== root && !o.isMesh && !o.isLight && !o.isSprite && !(o.userData && o.userData.keep) && o.children.length === 0) empty.push(o);
     });
     empty.forEach(function (o) {
       if (o.parent) o.parent.remove(o);
