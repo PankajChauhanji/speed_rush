@@ -80,20 +80,33 @@ def start_race_ticker(socketio) -> None:
 
     def _tick_loop():
         racing = False
+        last = time.time()
         while True:
             # Nobody racing anywhere: wake twice a second, not 30 times.
             socketio.sleep(interval if racing else idle_interval)
+            now = time.time()
+            dt = min(0.1, now - last)  # clamp: a stalled loop must not teleport bots
+            last = now
             try:
                 with room_manager.lock:
                     racing = False
                     outgoing = []
+                    finishes = []
                     for code, room in room_manager.rooms.items():
                         if room.state != "RACING":
                             continue
                         racing = True
+                        # Drive the computer opponents, then batch every car.
+                        for info in room.step_bots(dt):
+                            finishes.append((code, info))
                         batch = room.take_net_batch()
                         if batch:
                             outgoing.append((code, {"g": room.race_gen, "c": batch}))
+                    for code, info in finishes:
+                        socketio.emit("player_finished", info, to=code)
+                        room = room_manager.get_room(code)
+                        if room:
+                            broadcast_room(socketio, room)
                 for code, packet in outgoing:
                     socketio.emit("cars", packet, to=code)
             except Exception:
