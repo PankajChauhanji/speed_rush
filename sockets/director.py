@@ -49,6 +49,24 @@ def start_countdown(socketio, code: str, race_gen: int, payload: dict) -> None:
     socketio.start_background_task(_countdown_task)
 
 
+def racer_finished(socketio, room, info: dict) -> None:
+    """A racer (human or bot - same rules) crossed the line. Caller holds the lock.
+
+    Tells the room, ends the race if everyone is done, otherwise starts the
+    finish grace countdown on the first finisher.
+    """
+    socketio.emit("player_finished", info, to=room.code)
+    outcome = room.race_outcome()
+    if outcome:
+        end_race(socketio, room, outcome)
+        return
+    broadcast_room(socketio, room)
+    if not room.finish_grace_started:
+        room.finish_grace_started = True
+        socketio.emit("finish_grace_started", {"seconds": Config.FINISH_GRACE_SEC}, to=room.code)
+        start_finish_grace(socketio, room.code, room.race_gen)
+
+
 def start_finish_grace(socketio, code: str, race_gen: int) -> None:
     """Give remaining racers FINISH_GRACE_SEC after 1st place crosses."""
     def _grace_task():
@@ -97,16 +115,19 @@ def start_race_ticker(socketio) -> None:
                             continue
                         racing = True
                         # Drive the computer opponents, then batch every car.
-                        for info in room.step_bots(dt):
-                            finishes.append((code, info))
+                        # One faulty room must never freeze the cars in every other room.
+                        try:
+                            for info in room.step_bots(dt):
+                                finishes.append((code, info))
+                        except Exception:
+                            log.error("room %s: bots failed:\n%s", code, traceback.format_exc())
                         batch = room.take_net_batch()
                         if batch:
                             outgoing.append((code, {"g": room.race_gen, "c": batch}))
                     for code, info in finishes:
-                        socketio.emit("player_finished", info, to=code)
                         room = room_manager.get_room(code)
-                        if room:
-                            broadcast_room(socketio, room)
+                        if room and room.state == "RACING":
+                            racer_finished(socketio, room, info)
                 for code, packet in outgoing:
                     socketio.emit("cars", packet, to=code)
             except Exception:
