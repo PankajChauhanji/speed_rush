@@ -28,20 +28,22 @@
     window.location.href = "/room/" + code;
   }
 
-  createBtn.addEventListener("click", function () {
+  const quickBtn = document.getElementById("quick-btn");
+
+  /* Create a room (optionally pre-filled with computer racers) and go there. */
+  function createRoom(btn, bots) {
     showError("");
     const name = requireName();
     if (!name) return;
-
     Identity.setName(name);
-    createBtn.disabled = true;
-    createBtn.textContent = "Creating…";
-
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = bots ? "Starting…" : "Creating…";
     fetch("/api/create-room", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: Identity.getUserId() }),
+      body: JSON.stringify({ user_id: Identity.getUserId(), bots: bots }),
     })
       .then(function (r) {
         return r.json().then(function (body) {
@@ -59,10 +61,19 @@
       })
       .catch(function (err) {
         showError((err && err.userMessage) || "Couldn't create a room. Try again.");
-        createBtn.disabled = false;
-        createBtn.textContent = "Create Race Room";
+        btn.disabled = false;
+        btn.textContent = label;
       });
+  }
+
+  createBtn.addEventListener("click", function () {
+    createRoom(createBtn, 0);
   });
+  if (quickBtn) {
+    quickBtn.addEventListener("click", function () {
+      createRoom(quickBtn, 3);
+    });
+  }
 
   joinBtn.addEventListener("click", function () {
     showError("");
@@ -126,6 +137,10 @@
       createBtn.disabled = false;
       joinBtn.disabled = false;
       createBtn.textContent = "Create Race Room";
+      if (quickBtn) {
+        quickBtn.disabled = false;
+        quickBtn.textContent = "Start Race";
+      }
     }
   });
 })();
