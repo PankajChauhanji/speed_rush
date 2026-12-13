@@ -170,7 +170,23 @@ window.TrackCurve = (function () {
       };
     }
 
-    return { sample, toWorld, zMin, zMax };
+    /* Allocation-free world pose for per-frame use (traffic): fills ``out``
+     * with x, y, z, heading - same numbers as toWorld(). */
+    function poseInto(localX, s, out) {
+      const f = (s - zMin) / STEP;
+      const i0 = Math.max(0, Math.min(count - 2, Math.floor(f)));
+      const t = Math.max(0, Math.min(1, f - i0));
+      const h = heading[i0] + (heading[i0 + 1] - heading[i0]) * t;
+      const sinH = Math.sin(h);
+      const cosH = Math.cos(h);
+      out.x = cx[i0] + (cx[i0 + 1] - cx[i0]) * t + cosH * localX;
+      out.y = cy[i0] + (cy[i0 + 1] - cy[i0]) * t;
+      out.z = cz[i0] + (cz[i0 + 1] - cz[i0]) * t - sinH * localX;
+      out.heading = h;
+      return out;
+    }
+
+    return { sample, toWorld, poseInto, zMin, zMax };
   }
 
   return { create };
