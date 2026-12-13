@@ -12,7 +12,7 @@ from flask import request
 
 from config import Config
 from game.manager import room_manager
-from .common import broadcast_room, end_race, locked
+from .common import locked
 from . import director
 
 log = logging.getLogger("speed_rush.race")
@@ -73,13 +73,4 @@ def register(socketio) -> None:
         if not finish_info:
             return
 
-        socketio.emit("player_finished", finish_info, to=room.code)
-        broadcast_room(socketio, room)
-
-        outcome = room.race_outcome()
-        if outcome:
-            end_race(socketio, room, outcome)
-        elif not room.finish_grace_started:
-            room.finish_grace_started = True
-            socketio.emit("finish_grace_started", {"seconds": Config.FINISH_GRACE_SEC}, to=room.code)
-            director.start_finish_grace(socketio, room.code, room.race_gen)
+        director.racer_finished(socketio, room, finish_info)
