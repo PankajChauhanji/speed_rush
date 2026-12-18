@@ -1,8 +1,8 @@
-# Speed Rush — Technical Architecture & Game Design Specification
+# Speed GT — Technical Architecture & Game Design Specification
 
 ## 1. Tech Stack & `draw_hunt` Reuse Strategy
 
-Speed Rush keeps **`draw_hunt`'s exact backend and deployment stack** so all room management, reconnection, and Render infrastructure work out of the box.
+Speed GT keeps **`draw_hunt`'s exact backend and deployment stack** so all room management, reconnection, and Render infrastructure work out of the box.
 
 | Layer | Technology | Rationale |
 | :--- | :--- | :--- |
@@ -15,7 +15,7 @@ Speed Rush keeps **`draw_hunt`'s exact backend and deployment stack** so all roo
 
 ### Exact File Reuse Map from `draw_hunt-main`
 
-| `draw_hunt` File | Action in Speed Rush | Notes |
+| `draw_hunt` File | Action in Speed GT | Notes |
 | :--- | :--- | :--- |
 | `app.py` | **Reuse** | Swap `drawing, gameplay` socket registrations for `race` |
 | `render.yaml`, `procfile`, `requirements.txt` | **Reuse verbatim** | Rename service to `speed_rush` in `render.yaml` |

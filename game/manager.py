@@ -1,5 +1,5 @@
 """
-RoomManager: in-memory registry of every live Speed Rush room.
+RoomManager: in-memory registry of every live Speed GT room.
 
 One shared instance (`room_manager`) holds every room for this process, which
 is why production must run a single worker

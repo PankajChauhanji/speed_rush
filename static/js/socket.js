@@ -1,6 +1,6 @@
-/* Socket.IO connector for Speed Rush.
+/* Socket.IO connector for Speed GT.
  *
- * Same strategy as Super Cards: start on HTTP long-polling, which works on
+ * Strategy: start on HTTP long-polling, which works on
  * every network (office proxies, strict mobile carriers, antivirus filters),
  * then upgrade to WebSocket automatically when the network allows it. Racing
  * traffic runs over the WebSocket once upgraded.

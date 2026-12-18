@@ -3,14 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Speed Rush — Vibrant 3D multiplayer racing with friends in private rooms." />
-  <title>Speed Rush — Arcade Group Racing</title>
+  <meta name="description" content="Speed GT — Vibrant 3D multiplayer racing with friends in private rooms." />
+  <title>Speed GT — Arcade Group Racing</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Speed GT" />
+  <meta property="og:title" content="Speed GT — Arcade Group Racing" />
+  <meta property="og:description" content="3D arcade racing in your browser. Build your car, pick a location and race computer drivers or your friends in a private room." />
+  <meta property="og:url" content="{{ share_url }}" />
+  <meta property="og:image" content="{{ share_image }}" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Speed GT — 3D arcade racing with friends" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Speed GT — Arcade Group Racing" />
+  <meta name="twitter:description" content="3D arcade racing in your browser. Build your car, pick a location and race computer drivers or your friends in a private room." />
+  <meta name="twitter:image" content="{{ share_image }}" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#070b18" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Speed Rush" />
+  <meta name="apple-mobile-web-app-title" content="Speed GT" />
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
   <script src="{{ url_for('static', filename='js/install.js') }}"></script>
@@ -27,9 +41,9 @@
     <header class="home-hero">
       <div class="brand">
         <span class="brand-badge">🏎️</span>
-        <h1>Speed <span>Rush</span></h1>
+        <h1>Speed <span>GT</span></h1>
       </div>
-      <p class="tagline">3D arcade racing right in your browser. Build your car, pick a city — USA, India, Africa or Europe — and race computer drivers or your friends.</p>
+      <p class="tagline">3D arcade racing right in your browser. Build your car, pick a place — USA, India, Africa, Europe or the Himalayas of Uttarakhand — and race computer drivers or your friends.</p>
     </header>
 
     <section class="card home-name">
@@ -68,7 +82,7 @@
     <footer class="home-foot">
       <div class="feature-chips">
         <span>🤖 Computer racers</span>
-        <span>🌍 4 world locations</span>
+        <span>🌍 5 world locations</span>
         <span>🔧 Car garage</span>
         <span>📱 Phone controls & tilt</span>
       </div>
@@ -80,16 +94,16 @@
   <div id="install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-title">
     <div class="card modal-card">
       <div class="racing-stripe-bar"></div>
-      <h2 id="install-title">Install Speed Rush</h2>
+      <h2 id="install-title">Install Speed GT</h2>
       <ol class="install-steps" data-platform="ios">
         <li>Tap the <strong>Share</strong> button <span class="install-glyph">⬆︎</span> in Safari's toolbar.</li>
         <li>Scroll and tap <strong>Add to Home Screen</strong>.</li>
-        <li>Tap <strong>Add</strong>. Speed Rush opens full screen from your home screen.</li>
+        <li>Tap <strong>Add</strong>. Speed GT opens full screen from your home screen.</li>
       </ol>
       <ol class="install-steps" data-platform="android">
         <li>Open the browser menu <span class="install-glyph">⋮</span>.</li>
         <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
-        <li>Confirm. Speed Rush opens full screen from your home screen.</li>
+        <li>Confirm. Speed GT opens full screen from your home screen.</li>
       </ol>
       <div class="modal-actions">
         <button id="install-close-btn" class="btn btn-secondary" type="button">Got it</button>

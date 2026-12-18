@@ -1,5 +1,5 @@
 """
-Speed Rush — Application Entrypoint.
+Speed GT — Application Entrypoint.
 """
 import os
 import sys
@@ -19,6 +19,7 @@ import re
 
 from flask import Flask, redirect, render_template, request, send_from_directory, url_for
 from flask_socketio import SocketIO
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from game.manager import RoomFullError, room_manager
@@ -39,6 +40,9 @@ def create_app() -> Flask:
     # Versioned static URLs (?v=<content hash>) can be cached "forever":
     # a deploy that changes a file changes its URL, so nobody runs old JS/CSS.
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 60 * 60 * 24 * 365
+    # Behind Render's proxy the request arrives as plain http; trust its
+    # X-Forwarded-Proto so absolute URLs (share image) are https.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
     return app
 
 
@@ -63,6 +67,25 @@ def _static_version(filename: str) -> str:
             del _static_hashes[old_key]
         _static_hashes[key] = ver
     return ver
+
+
+SHARE_IMAGE = "img/og-speedgt.jpg"  # 1200x630 link-preview card
+
+
+@app.context_processor
+def _share_meta():
+    """Absolute URLs for the Open Graph / Twitter link-preview tags.
+
+    Chat apps and social sites fetch these without running any JavaScript, so
+    they must be real, absolute URLs. PUBLIC_URL (e.g. https://speedgt.onrender.com)
+    overrides auto-detection.
+    """
+    base = (os.environ.get("PUBLIC_URL") or request.url_root).rstrip("/")
+    return {
+        "share_image": base + url_for("static", filename=SHARE_IMAGE),
+        "share_url": base + request.path,
+        "share_site": base + "/",
+    }
 
 
 @app.url_defaults
@@ -261,5 +284,5 @@ def healthz():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
-    log.info("starting Speed Rush server on http://localhost:%d", port)
+    log.info("starting Speed GT server on http://localhost:%d", port)
     socketio.run(app, host="0.0.0.0", port=port, debug=debug, use_reloader=False)

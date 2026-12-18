@@ -1,4 +1,4 @@
-"""Unit tests for Speed Rush pure game logic (no sockets required)."""
+"""Unit tests for Speed GT pure game logic (no sockets required)."""
 import unittest
 
 from config import Config
@@ -54,7 +54,7 @@ class TestRoomAndManager(unittest.TestCase):
         self.assertFalse(room.set_car_style("u2", livery="flames", spoiler="rocket"))
         self.assertEqual(p2.car_style["spoiler"], "lip")  # junk ignored, default kept
 
-        self.assertTrue(room.set_track_preset("1km"))
+        self.assertTrue(room.set_track_preset("2km"))
         self.assertTrue(room.set_location("europe"))
         self.assertFalse(room.set_location("mars"))
 

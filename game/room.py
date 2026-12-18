@@ -1,5 +1,5 @@
 """
-Room state machine for Speed Rush.
+Room state machine for Speed GT.
 
 States: LOBBY -> COUNTDOWN -> RACING -> FINISHED -> (LOBBY | COUNTDOWN)
 

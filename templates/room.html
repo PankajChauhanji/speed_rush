@@ -3,13 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Room {{ room_code }} — Speed Rush</title>
+  <title>Room {{ room_code }} — Speed GT</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Speed GT" />
+  <meta property="og:title" content="Join my Speed GT race — room {{ room_code }}" />
+  <meta property="og:description" content="Tap to join the room and race me in Speed GT, a 3D arcade racing game that runs right in your browser." />
+  <meta property="og:url" content="{{ share_url }}" />
+  <meta property="og:image" content="{{ share_image }}" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Speed GT — 3D arcade racing with friends" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Join my Speed GT race — room {{ room_code }}" />
+  <meta name="twitter:description" content="Tap to join the room and race me in Speed GT, a 3D arcade racing game that runs right in your browser." />
+  <meta name="twitter:image" content="{{ share_image }}" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#070b18" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Speed Rush" />
+  <meta name="apple-mobile-web-app-title" content="Speed GT" />
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/icon-192.png') }}" />
   <script src="{{ url_for('static', filename='js/install.js') }}"></script>
@@ -40,7 +54,7 @@
     <header class="lobby-header">
       <div class="brand-sm">
         <span>🏎️</span>
-        <strong>Speed <span>Rush</span></strong>
+        <strong>Speed <span>GT</span></strong>
       </div>
       <div class="room-code-box">
         <div class="room-code-main">
@@ -102,14 +116,8 @@
 
         <div id="showroom-mount" class="showroom-stage"></div>
 
-        <div id="steer-setting" class="steer-setting">
-          <span class="field-label">Phone steering</span>
-          <div class="seg" role="radiogroup" aria-label="Phone steering">
-            <button type="button" class="seg-btn" data-mode="buttons" role="radio">◀ ▶ Buttons</button>
-            <button type="button" class="seg-btn" data-mode="tilt" role="radio">📱 Tilt phone</button>
-          </div>
-          <p id="steer-note" class="steer-note"></p>
-        </div>
+        <!-- Tilt-phone steering is switched off for now (see TILT_ENABLED in lobby.js);
+             phones always use the on-screen buttons. -->
 
         <div class="garage-actions">
           <div id="build-summary" class="build-summary"></div>
@@ -200,6 +208,12 @@
           <span class="hud-pos-p">P</span><span id="hud-rank">1</span><span class="hud-pos-total">/<span id="hud-total">1</span></span>
         </div>
         <span id="hud-dist-km" class="hud-pos-km">0.00 / 5.0 km</span>
+      </div>
+      <!-- Altitude read-out: shown only on mountain locations (Uttarakhand) -->
+      <div id="hud-alt" class="hud-alt hidden">
+        <span class="hud-alt-ico" aria-hidden="true">⛰️</span>
+        <b id="hud-alt-val">0 m</b>
+        <span id="hud-alt-place" class="hud-alt-place"></span>
       </div>
       <div id="hud-progress-track" class="hud-progress-track">
         <div id="hud-progress-fill" class="hud-progress-fill"></div>
@@ -455,7 +469,7 @@
       allowedEmojis: {{ allowed_emojis | tojson }}
     };
   </script>
-  <!-- Served from our own server (like Super Cards): a blocked or slow CDN can
+  <!-- Served from our own server : a blocked or slow CDN can
        never leave the room page without its socket or 3D engine. -->
   <script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/vendor/three.min.js') }}"></script>

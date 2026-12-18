@@ -1,4 +1,4 @@
-/* Static scenery batcher for Speed Rush.
+/* Static scenery batcher for Speed GT.
  *
  * The race scene is built from thousands of small meshes (tunnel ribs, bridge
  * towers, stands, signs, parked cars, standing vehicles…). Each one costs a

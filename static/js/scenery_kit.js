@@ -1,4 +1,4 @@
-/* Speed Rush scenery toolkit.
+/* Speed GT scenery toolkit.
  *
  * Shared by every race location. Locations themselves live in
  * static/js/locations/<id>.js and are downloaded ONLY when chosen
@@ -475,7 +475,9 @@ window.SceneryKit = (function () {
       }
     };
     const type = spec.type || "mountains";
-    if (type === "skyline") {
+    if (type === "none") {
+      // Location draws its own mountains / sky (sun and clouds are still added below).
+    } else if (type === "skyline") {
       ring(70, 300, function (x, z) {
         const h = 25 + r() * 80, w = 12 + r() * 20;
         parts.push(box(w, h, w, r() < 0.5 ? spec.color : spec.color2 || spec.color, x, h / 2 - 6, z));
@@ -563,13 +565,33 @@ window.SceneryKit = (function () {
     const attr = new THREE.BufferAttribute(pos, 3);
     attr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("position", attr);
-    const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.16, transparent: true, opacity: 0.9, depthWrite: false });
+    // Soft round flakes (a plain point is a hard square).
+    const flake = canvasTexture("flake", 32, 32, function (g, w, h) {
+      const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.55, "rgba(255,255,255,0.7)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+    }, { repeat: false });
+    const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.34, map: flake, transparent: true, opacity: 0.9, depthWrite: false });
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     scene.add(pts);
     let t = 0;
     return {
+      /* Fade the snowfall in/out (0 = none, 1 = full); hidden when ~0. */
+      setIntensity: function (v) {
+        mat.opacity = 0.9 * Math.max(0, Math.min(1, v));
+        pts.visible = mat.opacity > 0.01;
+      },
+      dispose: function () {
+        scene.remove(pts);
+        geo.dispose();
+        mat.dispose();
+      },
       update: function (dt, camera) {
+        if (!pts.visible) return;
         t += dt;
         pts.position.set(camera.position.x, camera.position.y - BY * 0.45, camera.position.z);
         for (let i = 0; i < N; i++) {
@@ -731,6 +753,7 @@ window.SceneryKit = (function () {
       placed: placed,
       addMerged: addMerged,
       scene: ctx.scene,
+      lights: ctx.lights || {},
       root: root,
       trackLength: ctx.trackLength,
       zones: z,
@@ -768,5 +791,6 @@ window.SceneryKit = (function () {
     buildHorizon: buildHorizon,
     groundTexture: groundTexture,
     hashStr: hashStr,
+    rng: rng,
   };
 })();

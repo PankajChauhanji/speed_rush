@@ -1,4 +1,4 @@
-/* Install Speed Rush to the home screen.
+/* Install Speed GT to the home screen.
  *
  *  - Chrome / Edge / Samsung Internet (Android & desktop): the browser fires
  *    beforeinstallprompt; our "Install App" button opens the real prompt.

@@ -1,5 +1,5 @@
 """
-Deterministic track item generator for Speed Rush.
+Deterministic track item generator for Speed GT.
 
 Generates road items for a race from a numeric seed:
 - Fuel cans: evenly spaced so every player can always stay fueled.

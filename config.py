@@ -1,5 +1,5 @@
 """
-Central configuration for Speed Rush.
+Central configuration for Speed GT.
 """
 import os
 
@@ -137,12 +137,12 @@ class Config:
     # ---- Allowed Quick Reactions ----
     ALLOWED_EMOJIS = ["🔥", "😂", "💨", "👋"]
 
-    # ---- Track Presets (KM; default 5 km targets ~2 min) ----
+    # ---- Track Presets (default 5 km targets ~2 min; max 10 km) ----
     TRACK_PRESETS = {
-        "1km": {"label": "1.0 km — Quick Sprint (~30s)", "length": 1000},
-        "3km": {"label": "3.0 km — City Run (~1.2 min)", "length": 3000},
+        "2km": {"label": "2.0 km — Quick Sprint (~1 min)", "length": 2000},
         "5km": {"label": "5.0 km — Grand Prix (~2 min)", "length": 5000},
-        "7km": {"label": "7.0 km — Endurance (~2.8 min)", "length": 7000},
+        "7km": {"label": "7.0 km — Endurance (~3 min)", "length": 7000},
+        "10km": {"label": "10 km — Marathon (~4 min)", "length": 10000},
     }
     DEFAULT_TRACK_PRESET = "5km"
 
@@ -154,6 +154,14 @@ class Config:
         "india": {"label": "India", "flag": "🇮🇳", "title": "Hill Town", "blurb": "Colourful homes, palms, temples and green hills"},
         "africa": {"label": "Africa", "flag": "🌍", "title": "Savanna & Desert", "blurb": "Dunes, adobe villages, acacia and baobab trees"},
         "europe": {"label": "Europe", "flag": "🇪🇺", "title": "Alpine Winter", "blurb": "Snowfall, timber houses, pine forests and the Alps"},
+        # A climb: the road really gains height ("climb_per_km" metres per km of
+        # track, shaped by the "altitude" table of [track fraction, metres]).
+        "uttarakhand": {
+            "label": "Uttarakhand", "flag": "🏔️", "title": "Himalayan Climb",
+            "blurb": "Climb from Rishikesh by the Ganga to Gangotri, Badrinath and Kedarnath under the snow peaks",
+            "climb_per_km": 76,
+            "altitude": [[0.0, 340], [0.17, 830], [0.35, 1150], [0.62, 2620], [0.80, 3100], [0.88, 3300], [0.97, 3583], [1.0, 3583]],
+        },
     }
     DEFAULT_LOCATION = "usa"
 
@@ -162,11 +170,11 @@ class Config:
     ROAD_HALF_WIDTH = 7.0
 
     # ---- Arcade Physics ----
-    # Displayed km/h = m/s x 5  ->  220 km/h top speed, 320 km/h boosted.
-    BASE_MAX_SPEED = 44.0
-    BOOST_MAX_SPEED = 64.0
+    # Displayed km/h = m/s x 5  ->  250 km/h top speed, 380 km/h boosted.
+    BASE_MAX_SPEED = 50.0
+    BOOST_MAX_SPEED = 76.0
     LIMP_MAX_SPEED = 12.0
-    ACCEL_RATE = 9.0
+    ACCEL_RATE = 10.0
     BOOST_ACCEL_MULT = 2.0
     BRAKE_RATE = 29.0
     COAST_DECEL = 3.6

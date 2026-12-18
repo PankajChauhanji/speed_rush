@@ -1,5 +1,5 @@
 """
-Real-time race socket handlers for Speed Rush.
+Real-time race socket handlers for Speed GT.
 
 car_state is NOT relayed one packet at a time (that is N x N emits per tick).
 Each report is validated and stored on the player; the race ticker in

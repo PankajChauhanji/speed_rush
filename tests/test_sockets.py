@@ -300,7 +300,8 @@ class TestLocations(SocketTestBase):
         html = self.http.get(f"/room/{code}").get_data(as_text=True)
         self.assertIn("locations/usa.js?v=", html)          # URL known to the page...
         self.assertNotIn('src="/static/js/locations/', html)  # ...but never loaded up-front
-        for loc in ("usa", "india", "africa", "europe"):
+        self.assertIn("locations/uttarakhand.js?v=", html)
+        for loc in ("usa", "india", "africa", "europe", "uttarakhand"):
             self.assertEqual(self.http.get(f"/static/js/locations/{loc}.js").status_code, 200)
 
 

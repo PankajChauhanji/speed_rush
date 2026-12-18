@@ -1,5 +1,5 @@
 /* ============================================================
-   Speed Rush — Vibrant Studio Motorsport UI & Pro Telemetry HUD
+   Speed GT — Vibrant Studio Motorsport UI & Pro Telemetry HUD
    ============================================================ */
 :root {
   --bg: #070b18;
@@ -566,6 +566,12 @@ kbd {
 .hud-pos-p { font-size: 1rem; color: #facc15; margin-right: 2px; }
 .hud-pos-total { font-size: 0.95rem; color: var(--muted); }
 .hud-pos-km { font-size: 0.74rem; font-weight: 700; color: #cbd5e1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.hud-alt { display: flex; align-items: baseline; gap: 6px; margin-top: 5px; font-size: 0.74rem; color: #cbd5e1; white-space: nowrap; overflow: hidden; }
+.hud-alt.hidden { display: none; }
+.hud-alt b { color: #7dd3fc; font-variant-numeric: tabular-nums; font-weight: 800; }
+.hud-alt-place { color: #94a3b8; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+body.is-touch .hud-alt { font-size: 0.62rem; margin-top: 3px; gap: 4px; }
 
 .hud-progress-track { position: relative; height: 4px; margin: 10px 3px 8px; background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
 .hud-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #facc15); border-radius: 999px; }
@@ -1302,15 +1308,17 @@ body.modal-open { overflow: hidden; }
 .location-card:hover:not(:disabled) { border-color: rgba(56, 189, 248, 0.55); }
 .location-card:disabled { cursor: default; }
 .location-card:disabled:not(.active) { opacity: 0.55; }
+.location-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .location-card.active { border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45) inset, 0 6px 18px rgba(14, 165, 233, 0.18); }
 .location-card.active::after { content: "✓"; position: absolute; top: 6px; right: 9px; font-size: 0.75rem; font-weight: 800; color: #7dd3fc; }
 .loc-flag { font-size: 1.6rem; line-height: 1; }
 .loc-text { display: flex; flex-direction: column; min-width: 0; }
 .loc-text strong { font-size: 0.92rem; }
-.loc-text small { font-size: 0.72rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loc-text small { font-size: 0.72rem; color: #94a3b8; line-height: 1.15; overflow-wrap: anywhere; }
 .loc-usa { --loc-bg: linear-gradient(135deg, rgba(30, 64, 175, 0.35), rgba(7, 11, 24, 0.75)); }
 .loc-india { --loc-bg: linear-gradient(135deg, rgba(234, 88, 12, 0.32), rgba(21, 128, 61, 0.18), rgba(7, 11, 24, 0.75)); }
 .loc-africa { --loc-bg: linear-gradient(135deg, rgba(202, 138, 4, 0.34), rgba(7, 11, 24, 0.75)); }
+.loc-uttarakhand { --loc-bg: linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(21, 128, 61, 0.22), rgba(7, 11, 24, 0.75)); }
 .loc-europe { --loc-bg: linear-gradient(135deg, rgba(186, 230, 253, 0.28), rgba(7, 11, 24, 0.75)); }
 .location-blurb { font-size: 0.78rem; color: var(--muted); margin: 8px 2px 0; min-height: 1.2em; }
 .settings-row.single { grid-template-columns: 1fr; }

@@ -65,8 +65,8 @@ class TestCollisionFeel(unittest.TestCase):
 
     def test_speed_caps_hold(self):
         r = self.r["speed_caps"]
-        self.assertAlmostEqual(r["cruiseTop"], Config.BASE_MAX_SPEED, delta=0.01)    # 220 km/h
-        self.assertAlmostEqual(r["boostTop"], Config.BOOST_MAX_SPEED, delta=0.01)    # 320 km/h, even chained
+        self.assertAlmostEqual(r["cruiseTop"], Config.BASE_MAX_SPEED, delta=0.01)    # 250 km/h
+        self.assertAlmostEqual(r["boostTop"], Config.BOOST_MAX_SPEED, delta=0.01)    # 380 km/h, even chained
         self.assertAlmostEqual(r["settled"], Config.BASE_MAX_SPEED, delta=0.01)      # boost wears off
         self.assertLessEqual(r["limp"], Config.LIMP_MAX_SPEED + 0.01)                # empty tank
 

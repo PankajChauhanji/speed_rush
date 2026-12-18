@@ -26,7 +26,7 @@
   const missingFiles = Object.keys(REQUIRED).filter(function (g) { return !window[g]; }).map(function (g) { return REQUIRED[g]; });
   if (missingFiles.length) {
     const msg = "Some game files did not load: " + missingFiles.join(", ") + ". Refresh the page; if this stays, the server is missing these files.";
-    console.error("[speed-rush] " + msg);
+    console.error("[speed-gt] " + msg);
     const bar = document.createElement("div");
     bar.setAttribute("role", "alert");
     bar.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:10px 14px;background:#b91c1c;color:#fff;font:600 14px/1.4 system-ui,sans-serif;text-align:center";
@@ -39,7 +39,7 @@
   function reportOnce(key, err) {
     if (reportedErrors[key]) return;
     reportedErrors[key] = true;
-    console.error("[speed-rush] " + key + " failed:", err);
+    console.error("[speed-gt] " + key + " failed:", err);
   }
 
   const ROOM_CODE = window.ROOM_BOOT.code;
@@ -535,10 +535,14 @@
 
   // ---- Tilt steering (optional; buttons are the default) ----
   const Tilt = (function () {
+    // Tilt steering is switched off for now: phones always use the buttons, and
+    // a "tilt" choice saved by an older version is ignored. Set to true to bring
+    // the garage toggle (templates/room.html) and tilt steering back.
+    const TILT_ENABLED = false;
     const KEY = "speed_rush_steer";
     let mode = "buttons";
     try {
-      mode = localStorage.getItem(KEY) === "tilt" ? "tilt" : "buttons";
+      mode = TILT_ENABLED && localStorage.getItem(KEY) === "tilt" ? "tilt" : "buttons";
     } catch (e) {
       /* storage blocked */
     }
@@ -630,7 +634,7 @@
       if (touchControls) touchControls.classList.toggle("tilt-mode", mode === "tilt");
     }
     function choose(next) {
-      if (next === "buttons") {
+      if (next === "buttons" || !TILT_ENABLED) {
         stop();
         setMode("buttons");
         return;
@@ -839,7 +843,7 @@
   // The room link joins directly: someone who opens it is seated with the name
   // this device already knows, or is asked for one first (name modal).
   const inviteUrl = window.location.origin + "/room/" + encodeURIComponent(ROOM_CODE);
-  const inviteText = "Race me on Speed Rush! Room code " + ROOM_CODE + " 🏎️";
+  const inviteText = "Race me on Speed GT! Room code " + ROOM_CODE + " 🏎️";
   const shareLinkBtn = document.getElementById("share-link-btn");
   const whatsappBtn = document.getElementById("whatsapp-btn");
 
@@ -873,7 +877,7 @@
   if (shareLinkBtn) {
     shareLinkBtn.addEventListener("click", function () {
       if (navigator.share) {
-        navigator.share({ title: "Speed Rush", text: inviteText, url: inviteUrl }).catch(function (e) {
+        navigator.share({ title: "Speed GT", text: inviteText, url: inviteUrl }).catch(function (e) {
           if (!e || e.name !== "AbortError") copyLink(shareLinkBtn);
         });
       } else {
@@ -1362,7 +1366,12 @@
     raceClockStart = alreadyRacing ? performance.now() - (payload.elapsed_ms || 0) : null;
     moveTraffic(alreadyRacing ? (payload.elapsed_ms || 0) / 1000 : 0);
     activePhysicsCfg = payload.physics;
-    activeTrackCurve = TrackCurve.create(payload.track_seed, activeTrackLength);
+    // Mountain locations: the road itself climbs (Config.LOCATIONS[...].altitude).
+    const locMeta = LOCATIONS[payload.location || "usa"] || {};
+    activeTrackCurve = TrackCurve.create(payload.track_seed, activeTrackLength, {
+      climbPerKm: locMeta.climb_per_km || 0,
+      altitude: locMeta.altitude || null,
+    });
 
     const myEntry = payload.grid.find(function (g) {
       return g.user_id === userId;
@@ -1535,7 +1544,7 @@
         netSync.maybeSendLocal(nowMs, st);
         RaceAudio.updateEngine(
           st.speed,
-          activePhysicsCfg ? activePhysicsCfg.base_max_speed : 44,
+          activePhysicsCfg ? activePhysicsCfg.base_max_speed : 50,
           st.boostTimer > 0,
           st.drafting,
           { accelerating: st.accelerating, braking: st.braking, drifting: st.driftingHard }

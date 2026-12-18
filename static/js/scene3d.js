@@ -1,4 +1,4 @@
-/* Three.js 3D Studio-Grade Arcade Renderer for Speed Rush.
+/* Three.js 3D Studio-Grade Arcade Renderer for Speed GT.
  *
  * Features:
  * - Shared CarModels (GT, Muscle, Hypercar, Formula; lofted bodies, liveries, LED lights)
@@ -515,7 +515,7 @@ window.RaceScene3D = (function () {
       62,
       mountEl.clientWidth / Math.max(1, mountEl.clientHeight),
       0.5,
-      500
+      theme.cameraFar || 500
     );
 
     // Quality budget: phones render at most 1.5x pixels and skip MSAA (on a
@@ -559,7 +559,10 @@ window.RaceScene3D = (function () {
       color: groundSpec.color !== undefined ? groundSpec.color : 0xffffff,
       side: THREE.DoubleSide,
     });
-    staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, 14, 380, 0, -0.22, curve, 9), groundMat));
+    // A location with real terrain (theme.terrain) builds its own ground, rivers and gorges.
+    if (!theme.terrain) {
+      staticRoot.add(new THREE.Mesh(buildCurvedRibbon(sStart, sEnd, 14, 380, 0, -0.22, curve, 9), groundMat));
+    }
 
     // River / dry bed under the bridge zone
     const waterMat = new THREE.MeshStandardMaterial({
@@ -568,7 +571,9 @@ window.RaceScene3D = (function () {
       metalness: 0.3,
       side: THREE.DoubleSide,
     });
-    staticRoot.add(new THREE.Mesh(buildCurvedRibbon(bridgeStart, bridgeEnd, 12, 340, 0, -0.09, curve), waterMat));
+    if (!theme.terrain) {
+      staticRoot.add(new THREE.Mesh(buildCurvedRibbon(bridgeStart, bridgeEnd, 12, 340, 0, -0.09, curve), waterMat));
+    }
 
     // Sidewalks / road shoulders
     const sidewalkMat = new THREE.MeshLambertMaterial({ color: theme.sidewalk !== undefined ? theme.sidewalk : 0x94a3b8, side: THREE.DoubleSide });
@@ -651,6 +656,7 @@ window.RaceScene3D = (function () {
     // ---- Location scenery (buildings, trees, bridge, tunnel, finale...) ----
     const kit = SceneryKit.makeKit({
       scene: scene,
+      lights: { hemi: hemiLight, sun: sunLight },
       root: staticRoot,
       curve: curve,
       trackLength: trackLength,
@@ -722,7 +728,7 @@ window.RaceScene3D = (function () {
     try {
       if (window.Traffic) traffic = Traffic.createRenderer(scene, curve, items.filter(function (it) { return it.type === "obstacle"; }));
     } catch (e) {
-      console.error("[speed-rush] traffic renderer failed:", e);
+      console.error("[speed-gt] traffic renderer failed:", e);
     }
 
     // Pickups only move their "spinner" and get rescaled when collected: every
@@ -754,7 +760,7 @@ window.RaceScene3D = (function () {
           if (c !== horizon.orb) StaticBatch.freeze(c);
         });
       } catch (e) {
-        console.error("[speed-rush] static batching failed:", e);
+        console.error("[speed-gt] static batching failed:", e);
       }
     }
 
@@ -908,7 +914,9 @@ window.RaceScene3D = (function () {
       }
     }
 
+    let lastCamS = 0;
     function updateCamera(localX, sPos, localYaw, boosting, drafting, dt) {
+      lastCamS = sPos;
       updateDynamicLighting(sPos);
 
       const carW = curve.toWorld(localX, sPos, 0);
@@ -1021,7 +1029,15 @@ window.RaceScene3D = (function () {
       }
       if (traffic) traffic.render();
       particles.update(dt);
-      if (locationRuntime && locationRuntime.update) locationRuntime.update(dt, camera);
+      if (locationRuntime && locationRuntime.update) {
+        try {
+          locationRuntime.update(dt, camera, { s: lastCamS });
+        } catch (e) {
+          if (!locationRuntime.failed) console.error("[speed-gt] location update failed:", e);
+          locationRuntime.failed = true;
+          locationRuntime.update = null; // never let scenery stop the race
+        }
+      }
       renderer.render(scene, camera);
     }
 
@@ -1049,6 +1065,13 @@ window.RaceScene3D = (function () {
 
     function destroy() {
       window.removeEventListener("resize", onResize);
+      if (locationRuntime && locationRuntime.dispose) {
+        try {
+          locationRuntime.dispose();
+        } catch (e) {
+          console.warn("location dispose failed", e);
+        }
+      }
       carMeshes.clear();
       pickupMeshes.clear();
       animatedPickups.length = 0;

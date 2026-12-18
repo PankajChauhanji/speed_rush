@@ -1,5 +1,5 @@
 """
-Computer opponents for Speed Rush.
+Computer opponents for Speed GT.
 
 A bot is an ordinary racer that happens to be driven by the server: it is a
 room Player (is_bot=True, no socket), its car goes out in the same batched
@@ -37,9 +37,14 @@ LEVELS = {
     #  steer: share of full steering rate; boost_wait: hesitation before boosting
     #  fuel_low: below this fuel % it actively goes for fuel cans
     #  greed: how much it is willing to change lanes for a boost can
-    "easy":   {"pace": 0.86, "look": 34.0, "react": 0.45, "miss": 0.25, "steer": 0.65, "boost_wait": 4.0, "fuel_low": 40.0, "greed": 6.0},
-    "medium": {"pace": 0.93, "look": 48.0, "react": 0.28, "miss": 0.10, "steer": 0.85, "boost_wait": 1.5, "fuel_low": 55.0, "greed": 14.0},
-    "hard":   {"pace": 0.99, "look": 64.0, "react": 0.15, "miss": 0.03, "steer": 1.0, "boost_wait": 0.3, "fuel_low": 65.0, "greed": 28.0},
+    #  draft: how much it likes a lane that tucks it into another car's slipstream
+    #  smart_boost: fires a boost early when full and another boost can is coming (no
+    #               wasted pickups) - a good player's trick
+    # (medium and hard are ~20% sharper than the first version: longer look, quicker
+    #  reactions, fewer misjudgements, faster boost decisions; easy is unchanged.)
+    "easy":   {"pace": 0.86, "look": 34.0, "react": 0.45, "miss": 0.25, "steer": 0.65, "boost_wait": 4.0, "fuel_low": 40.0, "greed": 6.0, "draft": 0.0, "smart_boost": False},
+    "medium": {"pace": 0.97, "look": 58.0, "react": 0.22, "miss": 0.08, "steer": 1.0, "boost_wait": 1.2, "fuel_low": 55.0, "greed": 17.0, "draft": 7.0, "smart_boost": False},
+    "hard":   {"pace": 1.0, "look": 77.0, "react": 0.12, "miss": 0.024, "steer": 1.0, "boost_wait": 0.24, "fuel_low": 65.0, "greed": 34.0, "draft": 16.0, "smart_boost": True},
 }
 DEFAULT_LEVEL = "medium"
 
@@ -169,6 +174,12 @@ class BotDriver:
             score = gap - abs(lane - self.x) * 2.0
             if lane == current:
                 score += 6.0  # don't weave without a reason
+            if self.level["draft"] and self.v > 18:
+                # tuck in behind a car ahead: free speed from the slipstream
+                for c in cars:
+                    if 4.0 < c["z"] - self.z < 28.0 and abs(c["x"] - lane) < 2.4:
+                        score += self.level["draft"]
+                        break
             kind = self._pickup_in_lane(lane, pickups, look)
             if kind == "fuel" and self.fuel < self.level["fuel_low"]:
                 score += 30.0
@@ -219,7 +230,7 @@ class BotDriver:
         if self.think_left <= 0:
             self.think_left = lv["react"] * (0.7 + self.rng.random() * 0.6)
             self._choose_lane(traffic, traffic_z, pickups, cars, look)
-            self._maybe_boost(traffic, traffic_z, cars, look)
+            self._maybe_boost(traffic, traffic_z, cars, look, pickups, track_length)
 
         up, down = True, False
         ahead = self._blocker(self.x, traffic, traffic_z, cars, look)
@@ -274,7 +285,7 @@ class BotDriver:
         if self.z >= track_length:
             self.finished = True
 
-    def _maybe_boost(self, traffic, traffic_z, cars, look):
+    def _maybe_boost(self, traffic, traffic_z, cars, look, pickups, track_length):
         C = Config
         if self.charges <= 0 or self.boost_left > 0 or self.fuel <= 10.0:
             return
@@ -286,9 +297,25 @@ class BotDriver:
         if self._blocker(self.x, traffic, traffic_z, cars, clear_needed) is not None:
             self.boost_hold = self.level["boost_wait"] * (0.5 + self.rng.random())
             return
-        self.boost_hold -= self.level["react"]
-        if self.boost_hold > 0:
-            return
+        # Skilled drivers do not sit on a full boost reserve with another can ahead,
+        # and spend what is left before the line instead of crossing with it unused.
+        rushed = False
+        if self.level["smart_boost"] or self.level["pace"] >= 0.97:
+            if track_length - self.z < 420.0:
+                rushed = True
+            elif self.level["smart_boost"] and self.charges >= C.MAX_BOOST_CHARGES:
+                for k in range(self._pick_i, len(pickups)):
+                    pk = pickups[k]
+                    dz = pk["z"] - self.z
+                    if dz > 170.0:
+                        break
+                    if dz > 4.0 and pk["type"] == "boost" and pk["id"] not in self._collected:
+                        rushed = True
+                        break
+        if not rushed:
+            self.boost_hold -= self.level["react"]
+            if self.boost_hold > 0:
+                return
         self.charges -= 1
         self.boost_left = C.BOOST_DURATION_SEC
         self.stats["boosts"] += 1

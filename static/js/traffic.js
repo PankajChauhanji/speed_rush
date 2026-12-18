@@ -1,4 +1,4 @@
-/* Moving road traffic for Speed Rush.
+/* Moving road traffic for Speed GT.
  *
  * Positions are a pure function of the race items and race time, mirrored
  * exactly by game/track.py:traffic_positions on the server (which drives the

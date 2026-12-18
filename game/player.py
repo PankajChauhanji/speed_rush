@@ -1,5 +1,5 @@
 """
-Player model for Speed Rush.
+Player model for Speed GT.
 """
 from dataclasses import dataclass, field
 

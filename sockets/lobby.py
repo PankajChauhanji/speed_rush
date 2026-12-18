@@ -1,5 +1,5 @@
 """
-Lobby & room lifecycle socket handlers for Speed Rush.
+Lobby & room lifecycle socket handlers for Speed GT.
 
 Flow:
   landing page  --POST /api/create-room-->  reserve a unique code (host reserved)

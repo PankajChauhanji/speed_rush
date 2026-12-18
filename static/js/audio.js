@@ -1,4 +1,4 @@
-/* Procedural Web Audio for Speed Rush (no audio files to download).
+/* Procedural Web Audio for Speed GT (no audio files to download).
  *
  * Engine: two oscillators through a soft-clipping waveshaper and a low-pass
  * filter, driven through 6 gears (pitch climbs in a gear, drops on the shift,
@@ -257,6 +257,8 @@ window.RaceAudio = (function () {
     india: { filter: "bandpass", freq: 520, q: 0.6, vol: 0.035, gust: 0.1, events: [["bird", 1.5, 4], ["honk", 4, 9]] },
     africa: { filter: "bandpass", freq: 900, q: 0.5, vol: 0.04, gust: 0.5, events: [["insect", 3, 7], ["bird", 6, 12]] },
     europe: { filter: "lowpass", freq: 600, q: 0.4, vol: 0.045, gust: 0.6, events: [["bell", 18, 30]] },
+    // River rush + mountain wind, with temple bells and Himalayan birds.
+    uttarakhand: { filter: "bandpass", freq: 420, q: 0.45, vol: 0.05, gust: 0.45, events: [["bell", 9, 17], ["bird", 3, 8]] },
   };
 
   function ambientEvent(kind) {

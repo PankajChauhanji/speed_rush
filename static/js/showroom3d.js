@@ -1,4 +1,4 @@
-/* Live 3D garage showroom for Speed Rush.
+/* Live 3D garage showroom for Speed GT.
  * A slowly rotating, studio-lit preview of the player's car. The same canvas
  * moves into the "Modify Car" screen (moveTo) so changes preview live.
  */

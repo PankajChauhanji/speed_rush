@@ -1,6 +1,6 @@
-# Speed Rush — Real-Time Multiplayer Group Racing Game
+# Speed GT — Real-Time Multiplayer Group Racing Game
 
-**Speed Rush** is a lightweight, low-latency 3D multiplayer racing game built with **Flask**, **Flask-SocketIO**, and **Three.js**, designed for playing casually with friends in private rooms and deploying cleanly to **Render**.
+**Speed GT** is a lightweight, low-latency 3D multiplayer racing game built with **Flask**, **Flask-SocketIO**, and **Three.js**, designed for playing casually with friends in private rooms and deploying cleanly to **Render**.
 
 It reuses the battle-tested room, lobby, identity, reconnection, and Render deployment foundation from **`draw_hunt`** (`app.py`, `game/manager.py`, `sockets/connection.py`, `static/js/identity.js`, `render.yaml`) and replaces the drawing canvas with a smooth 3D arcade toy-car racing engine.
 
@@ -38,7 +38,7 @@ It reuses the battle-tested room, lobby, identity, reconnection, and Render depl
 ## Project Structure
 
 ```text
-speed_rush/
+speed_gt/
 ├── app.py                  # Flask + SocketIO entrypoint (reused from draw_hunt)
 ├── config.py               # Centralized race physics, room limits, and env vars
 ├── requirements.txt        # Pinned Flask, Flask-SocketIO, eventlet, gunicorn==23.0.0
@@ -122,12 +122,13 @@ The host picks a location in the lobby (it replaces the old time-of-day themes):
 | 🇮🇳 India — Hill Town | Colourful 2–4 storey homes with balconies and black water tanks, temples, palms and banyans, auto-rickshaws, Howrah-style truss bridge, hill tunnel, cricket stadium |
 | 🌍 Africa — Savanna & Desert | Adobe houses with roof beams, round thatched huts, acacia and baobab trees, dunes and mesas, rusty truss bridge over a dry riverbed, sandstone tunnel, market tents |
 | 🇪🇺 Europe — Alpine Winter | Snowfall, half-timbered houses and chalets with snowy roofs, stone church, pine forests, the Alps, stone bridge with gate towers, Christmas market |
+| 🏔️ Uttarakhand — Himalayan Climb | A real climb from Rishikesh (340 m) to Kedarnath (3,583 m): the Ganga, Devprayag, a gorge viaduct with prayer flags, a hill tunnel, Gangotri / Badrinath / Kedarnath temples, snow peaks and snowfall. The HUD shows your altitude and announces each place. |
 
 **Load only what's used:** each location is its own script (`static/js/locations/<id>.js`). The browser downloads only the selected one — preloaded when the host picks it, or awaited during the countdown. Shared building blocks (facade textures with real floor/window sizing, walls/roofs, instanced trees, horizon, snowfall) live in `static/js/scenery_kit.js`. Adding a location = one new file + one entry in `Config.LOCATIONS`.
 
 ## Computer Racers, Sound & Controls
 
-- **AI opponents** (`game/bots.py`): the host adds bots in the lobby (+ Easy / + Medium / + Hard, removable). A bot is a racer like any other, only driven by the server: a deliberately simple model that plays by the **same rules as a player's car**, all read from `config.py` (220 km/h cap, 320 km/h boosted; fuel that drains and limps at zero; boosts only from boost cans it collects; its own fuel/boost cans; the same traffic hit box and full/side/graze tiers; car-to-car contact and slipstream with everyone). Difficulty changes only the driver: look-ahead, reaction time, misjudgements, throttle pace and how fast it uses a boost; no catch-up, no free boosts. Bots take their grid spot in join order, finish through the same flow as players (first finisher starts the finish countdown; the race ends when every racer is done), earn awards from real stats, never host and never keep a room alive. The server drives them in the race ticker and sends them in the same batched `cars` packet. `tests/test_bots.py` checks the rules and compares bot collision results with the real client physics.
+- **AI opponents** (`game/bots.py`): the host adds bots in the lobby (+ Easy / + Medium / + Hard, removable). A bot is a racer like any other, only driven by the server: a deliberately simple model that plays by the **same rules as a player's car**, all read from `config.py` (250 km/h cap, 380 km/h boosted; fuel that drains and limps at zero; boosts only from boost cans it collects; its own fuel/boost cans; the same traffic hit box and full/side/graze tiers; car-to-car contact and slipstream with everyone). Difficulty changes only the driver: look-ahead, reaction time, misjudgements, throttle pace and how fast it uses a boost; no catch-up, no free boosts. Bots take their grid spot in join order, finish through the same flow as players (first finisher starts the finish countdown; the race ends when every racer is done), earn awards from real stats, never host and never keep a room alive. The server drives them in the race ticker and sends them in the same batched `cars` packet. `tests/test_bots.py` checks the rules and compares bot collision results with the real client physics.
 - **Collisions are tiered by how square the hit is** (checked by `tests/test_physics_collisions.py`, which runs the real `physics.js` in Node):
 
   | Contact | Speed kept | Effect |
@@ -142,7 +143,7 @@ The host picks a location in the lobby (it replaces the old time-of-day themes):
 - Near misses and close overtakes give a short speed burst and count toward the 😮 Daredevil award.
 - **Home page**: Quick Race (a room pre-filled with Easy/Medium/Hard bots) or Race with Friends (private room), plus join-by-code.
 - **Sound** (`static/js/audio.js`, all procedural): 6-gear engine with shift chirps and turbo whine, wind and tyre screech, car-contact and near-miss effects, and per-location ambience (city horns, Indian birds and traffic, desert wind and insects, Alpine wind and a church bell).
-- **Phone steering**: Buttons (default) or **Tilt phone** in the garage card. Tilt is analog (3° dead zone, full lock ≈22°), centres itself at GO, has a ⟲ Recenter button, asks for motion permission on iPhone, and falls back to buttons if no sensor data arrives.
+- **Phone steering**: on-screen buttons. (Tilt steering still exists in `lobby.js` but is switched off for now: `TILT_ENABLED = false`.)
 
 ## Garage & Cars
 
@@ -150,12 +151,12 @@ The host picks a location in the lobby (it replaces the old time-of-day themes):
 - **Modify Car** screen (live 3D preview, drag to rotate): paint colour + finish (gloss / metallic / matte / pearl), rim style + rim finish, livery (stripes, side stripe, race number, carbon hood, two-tone) and rear spoiler. The catalogue lives in `Config` (`CAR_MODELS`, `CAR_STYLE_FIELDS`…) and the server validates every choice.
 - Cars are built procedurally in `static/js/car_models.js`: lofted bodies with wheel arches, clear-coat paint with environment reflections, tinted glass, LED head/tail lights, multi-spoke rims with brake calipers. Night driving shows a soft light pool on the road instead of beam cones.
 - The last build is remembered per device (`localStorage`) and re-applied in the next room.
-- Top speed 220 km/h, 320 km/h with boost (`BASE_MAX_SPEED` / `BOOST_MAX_SPEED`, shown as m/s × 5).
+- Top speed 250 km/h, 380 km/h with boost (`BASE_MAX_SPEED` / `BOOST_MAX_SPEED`, shown as m/s × 5).
 
 ## Connection Reliability
 
 - Socket.IO and Three.js are served from `static/js/vendor/` (no third-party CDN on the room page).
-- The client connects like Super Cards: HTTP long-polling first, then upgrades to WebSocket, so it works on networks that block WebSockets.
+- The client connects with HTTP long-polling first, then upgrades to WebSocket, so it works on networks that block WebSockets.
 - The room page shows "Connecting… / Joining room…" until the server confirms the seat, and a clear message if the server can't be reached.
 - Invite: **Copy**, **Share** (native share sheet) and **WhatsApp**. Opening a room link joins directly with the saved name, or asks for one first.
 

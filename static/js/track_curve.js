@@ -1,4 +1,4 @@
-/* True 3D Arc-Length Curvy Road Spline for Speed Rush.
+/* True 3D Arc-Length Curvy Road Spline for Speed GT.
  *
  * Precomputes a smooth, deterministic winding highway with genuine sweeping
  * left/right turns, S-chicanes, and rolling hills from `trackSeed`.
@@ -11,8 +11,15 @@
 window.TrackCurve = (function () {
   "use strict";
 
-  function create(seed, maxDistance) {
+  /* opts (optional, used by mountain locations):
+   *   climbPerKm - total road height gained per km of track (metres)
+   *   altitude   - [[u, metres], ...] real altitude by track fraction u (0..1);
+   *                the road climbs in the same shape (steep where altitude jumps)
+   * Without opts the road only rolls gently, exactly as before. */
+  function create(seed, maxDistance, opts) {
     const sSeed = Number(seed) || 12345;
+    const climbTable = opts && opts.altitude && opts.altitude.length > 1 && opts.climbPerKm > 0 ? opts.altitude : null;
+    const climbTotal = climbTable ? opts.climbPerKm * ((maxDistance || 5000) / 1000) : 0;
     const STEP = 2.0;
     const zMin = -100;
     const zMax = Math.max(2000, (maxDistance || 5000) + 1000);
@@ -83,11 +90,28 @@ window.TrackCurve = (function () {
     // Hill phase offsets
     const hPhase1 = rand() * Math.PI * 2;
     const hPhase2 = rand() * Math.PI * 2;
+    // Fraction (0..1) of the total climb reached at track fraction u.
+    function climbFrac(u) {
+      const t = climbTable;
+      const a0 = t[0][1];
+      const span = t[t.length - 1][1] - a0 || 1;
+      if (u <= t[0][0]) return 0;
+      for (let i = 1; i < t.length; i++) {
+        if (u <= t[i][0]) {
+          const k = (u - t[i - 1][0]) / (t[i][0] - t[i - 1][0] || 1);
+          return (t[i - 1][1] + (t[i][1] - t[i - 1][1]) * k - a0) / span;
+        }
+      }
+      return 1;
+    }
     function evalElevation(s) {
       if (s <= 65) return 0;
       const r = s >= 165 ? 1 : (s - 65) / 100;
       const smooth = r * r * (3 - 2 * r);
-      return smooth * (Math.sin(s * 0.0072 + hPhase1) * 3.8 + Math.sin(s * 0.015 + hPhase2) * 1.4);
+      const rolling = Math.sin(s * 0.0072 + hPhase1) * 3.8 + Math.sin(s * 0.015 + hPhase2) * 1.4;
+      if (!climbTable) return smooth * rolling;
+      // Climbing road: gentler rolling on top, so the grade never reverses.
+      return smooth * (rolling * 0.45 + climbTotal * climbFrac(s / (maxDistance || 5000)));
     }
 
     // Integrate backward from s=0 (starting line at world 0,0,0 facing +Z)

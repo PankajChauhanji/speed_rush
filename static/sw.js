@@ -1,4 +1,4 @@
-/* Speed Rush service worker.
+/* Speed GT service worker.
  *
  * It exists so the game can be installed to the home screen, and to show a
  * friendly page when there is no connection. It deliberately caches NO game
@@ -8,11 +8,11 @@
  *   - page navigations: network first; offline -> small built-in notice page
  *   - everything else (static files, Socket.IO, API): not intercepted
  */
-const VERSION = "speed-rush-sw-1";
+const VERSION = "speed-gt-sw-1";
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Speed Rush — Offline</title>
+<title>Speed GT — Offline</title>
 <style>
   html,body{height:100%;margin:0;background:#070b18;color:#f8fafc;font-family:system-ui,sans-serif}
   main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;box-sizing:border-box}
@@ -21,7 +21,7 @@ const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"
 </style></head><body><main>
   <div style="font-size:3rem">🏎️</div>
   <h1>You're offline</h1>
-  <p>Speed Rush races live with friends, so it needs an internet connection.</p>
+  <p>Speed GT races live with friends, so it needs an internet connection.</p>
   <button onclick="location.reload()">Try again</button>
 </main></body></html>`;
 

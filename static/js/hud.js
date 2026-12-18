@@ -23,7 +23,7 @@ window.RaceHUD = (function () {
   const speedEl = document.getElementById("hud-speed");
   const speedArc = document.getElementById("hud-speed-arc");
   const speedoEl = document.getElementById("hud-speedo");
-  const SPEEDO_MAX_KMH = 350; // boost tops out at 320 (+ slipstream)
+  const SPEEDO_MAX_KMH = 425; // boost tops out at 380 (+ slipstream)
 
   // Speedometer dial: a tick every 25 km/h, labelled every 100. The arc runs
   // 270 degrees clockwise from bottom-left (135 deg) to bottom-right (405 deg).
@@ -60,6 +60,10 @@ window.RaceHUD = (function () {
   const minimapCanvas = document.getElementById("minimap-canvas");
   const minimapCtx = minimapCanvas ? minimapCanvas.getContext("2d") : null;
   const proximityBar = document.getElementById("proximity-bar");
+
+  const altEl = document.getElementById("hud-alt");
+  const altValEl = document.getElementById("hud-alt-val");
+  const altPlaceEl = document.getElementById("hud-alt-place");
 
   const toastEl = document.getElementById("race-toast");
   const graceBanner = document.getElementById("grace-banner");
@@ -339,6 +343,18 @@ window.RaceHUD = (function () {
     }, durationMs || 1500);
   }
 
+  /* Mountain locations: show "⛰ 1,240 m  Devprayag". Pass null to hide. */
+  function setAltitude(meters, place) {
+    if (!altEl) return;
+    if (meters === null || meters === undefined) {
+      setClass(altEl, "hidden", true);
+      return;
+    }
+    setClass(altEl, "hidden", false);
+    setText(altValEl, Math.round(meters).toLocaleString("en-US") + " m");
+    setText(altPlaceEl, place || "");
+  }
+
   function startGraceCountdown(seconds) {
     if (graceTimer) clearInterval(graceTimer);
     let left = seconds;
@@ -373,6 +389,7 @@ window.RaceHUD = (function () {
   return {
     update,
     showToast,
+    setAltitude,
     resetCache,
     startGraceCountdown,
     clearGraceCountdown,

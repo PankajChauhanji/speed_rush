@@ -1,8 +1,8 @@
-# Speed Rush — Product Requirements Document (PRD)
+# Speed GT — Product Requirements Document (PRD)
 
 ## 1. Product Vision & Goals
 
-Speed Rush is a lightweight, browser-based 3D multiplayer racing game built with **Flask + Flask-SocketIO** for small groups of friends. Players create a private room, share a short room code, pick colorful toy cars, and race simultaneously from the same starting line.
+Speed GT is a lightweight, browser-based 3D multiplayer racing game built with **Flask + Flask-SocketIO** for small groups of friends. Players create a private room, share a short room code, pick colorful toy cars, and race simultaneously from the same starting line.
 
 ### Core Principles
 - **Friends-Only Casual Fun:** Zero accounts, zero global rankings, zero ELO/MMR, zero database overhead.

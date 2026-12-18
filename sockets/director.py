@@ -1,5 +1,5 @@
 """
-Background tasks for Speed Rush (eventlet greenlets via socketio.start_background_task).
+Background tasks for Speed GT (eventlet greenlets via socketio.start_background_task).
 
 Per race (guarded by ``room.race_gen`` so a stale timer from an ended / reset
 race can never touch a newer one):
